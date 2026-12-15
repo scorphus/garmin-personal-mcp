@@ -7,9 +7,28 @@ can call it. `dist/http.js` serves the same tools and prompts as `dist/index.js`
 ## Endpoints
 
 - `GET /health` answers 200 without a token. Render's health check uses it.
-- `/mcp` serves MCP. Each request must carry `MCP_API_TOKEN`, either as the header
-  `Authorization: Bearer <MCP_API_TOKEN>` or in the path, as `/mcp/<MCP_API_TOKEN>`. Without it,
-  or with a wrong one, the answer is 401.
+- `/mcp` serves MCP. Each request must carry `Authorization: Bearer <token>`, where the token is
+  an access token from the sign-in below or `MCP_API_TOKEN` itself, for clients that can set a
+  header. Without it, or with a wrong one, the answer is 401 with a `WWW-Authenticate` header that
+  points to the resource metadata.
+- `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`
+  describe the sign-in, as the MCP authorization specification asks.
+- `POST /register` registers a client (OAuth dynamic client registration). Only `https` redirect
+  URIs, and `http` ones on `localhost` or `127.0.0.1`, are accepted.
+- `GET /authorize` shows the sign-in page, with one password field. The password is
+  `MCP_API_TOKEN`. `POST /authorize` checks it and sends the browser back to the client with a
+  code.
+- `POST /token` changes a code (PKCE S256 required) or a refresh token into a new access token
+  and refresh token.
+
+The server stores nothing. Client ids, codes and tokens carry their own data and are signed with
+a key made from `MCP_API_TOKEN`, so a new `MCP_API_TOKEN` signs out every client. Lifetimes: a
+sign-in page 10 minutes, a code 5 minutes, an access token 30 days, a refresh token 90 days. A
+code and a refresh token can be used again until they expire, because the server keeps no list
+of used ones.
+
+The public address of the server, used in the sign-in data, is `RENDER_EXTERNAL_URL`, which
+Render sets. Without it, the address is `http://localhost:<PORT>`.
 
 The server does not start when `MCP_API_TOKEN` is missing or has fewer than 32 characters.
 
@@ -22,7 +41,7 @@ The server does not start when `MCP_API_TOKEN` is missing or has fewer than 32 c
 3. Wait for the first deploy to finish.
 
 Both secrets are in the service's Environment page. Change the Garmin key there when it expires.
-To make a new `MCP_API_TOKEN`, edit its value there, then update the connector URL.
+To make a new `MCP_API_TOKEN`, edit its value there, then sign in again from the connector.
 
 `GARMIN_DATA_DIR` is `/tmp/garmin-data`. The disk of a free instance is erased at each restart and
 deploy, so the server downloads a .FIT file again when it needs it.
@@ -32,11 +51,13 @@ deploy, so the server downloads a .FIT file again when it needs it.
 In claude.ai, open Settings > Connectors > Add custom connector, and paste this URL:
 
 ```text
-https://<service>.onrender.com/mcp/<MCP_API_TOKEN>
+https://<service>.onrender.com/mcp
 ```
 
-`<service>` is the name of the service in its onrender.com address. Copy `MCP_API_TOKEN` from the
-Environment page and paste it as it is. The URL holds the secret: do not share it.
+`<service>` is the name of the service in its onrender.com address. Leave the OAuth client fields
+empty: Claude registers itself. Then click Connect. A sign-in page opens; paste `MCP_API_TOKEN`
+from the Environment page and click Sign in. The page names the site it sends you back to,
+`claude.ai`: do not sign in when it names another one.
 
 ## Cold start
 
@@ -61,7 +82,7 @@ list, but their results are of no use on Render.
 ## Sync with upstream
 
 The remote server is in files that upstream does not have: `src/http.ts`, `src/remote-http.ts`,
-`src/remote-tools.ts`, `tsdown.http.config.ts`, `render.yaml`, this file and their tests. So the
+`src/remote-auth.ts`, `src/remote-tools.ts`, `tsdown.http.config.ts`, `render.yaml`, this file and their tests. So the
 Sync fork button on GitHub brings upstream's commits without conflicts in these files. To do the
 same from a clone:
 

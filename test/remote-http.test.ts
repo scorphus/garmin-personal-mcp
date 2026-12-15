@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
@@ -41,7 +42,7 @@ beforeEach(async () => {
     GARMIN_BASE_URL: GARMIN,
   });
   await once(server, "listening");
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  base = `http://localhost:${(server.address() as AddressInfo).port}`;
 });
 
 afterEach(async () => {
@@ -57,6 +58,63 @@ async function connect(path: string, headers: Record<string, string>) {
   return client;
 }
 
+const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+const VERIFIER = "v".repeat(50);
+const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
+
+async function register(redirect_uris: unknown = [CALLBACK]) {
+  const r = await fetch(`${base}/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ redirect_uris, client_name: "test" }),
+  });
+  return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+}
+
+function authorizeUrl(clientId: string, params: Record<string, string> = {}) {
+  return `${base}/authorize?${new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: CALLBACK,
+    code_challenge: CHALLENGE,
+    code_challenge_method: "S256",
+    state: "xyz",
+    ...params,
+  })}`;
+}
+
+/** The hidden request field of the sign-in page. */
+async function signInRequest(clientId: string) {
+  const html = await (await fetch(authorizeUrl(clientId))).text();
+  return /name="request" value="([^"]+)"/.exec(html)?.[1] ?? "";
+}
+
+function post(path: string, fields: Record<string, string>) {
+  return fetch(`${base}${path}`, {
+    method: "POST",
+    body: new URLSearchParams(fields),
+    redirect: "manual",
+  });
+}
+
+/** Register, sign in with the password and return the client id and the code. */
+async function signIn() {
+  const clientId = String((await register()).body.client_id);
+  const r = await post("/authorize", { request: await signInRequest(clientId), password: TOKEN });
+  const code = new URL(r.headers.get("location") ?? "").searchParams.get("code") ?? "";
+  return { clientId, code };
+}
+
+function exchange(clientId: string, code: string, verifier = VERIFIER) {
+  return post("/token", {
+    grant_type: "authorization_code",
+    client_id: clientId,
+    code,
+    redirect_uri: CALLBACK,
+    code_verifier: verifier,
+  });
+}
+
 describe("remote HTTP server", () => {
   it.each([undefined, "", "short"])("refuses to start with MCP_API_TOKEN %j", (token) => {
     expect(() => main({ MCP_API_TOKEN: token, PORT: "0" })).toThrow(
@@ -68,22 +126,23 @@ describe("remote HTTP server", () => {
     ["/mcp", {}],
     ["/mcp", { Authorization: `Bearer ${"b".repeat(40)}` }],
     ["/mcp", { Authorization: TOKEN }],
-    [`/mcp/${"b".repeat(40)}`, {}],
-    ["/mcp/%E0%A4%A", {}],
-  ])("answers 401 on %s with headers %j", async (path, headers) => {
-    const r = await fetch(`${base}${path}`, { method: "POST", headers, body: "{}" });
-    expect(r.status).toBe(401);
+  ])(
+    "answers 401 on %s with headers %j, pointing to the resource metadata",
+    async (path, headers) => {
+      const r = await fetch(`${base}${path}`, { method: "POST", headers, body: "{}" });
+      expect(r.status).toBe(401);
+      expect(r.headers.get("www-authenticate")).toContain(
+        `resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`,
+      );
+    },
+  );
+
+  it.each(["/other", `/mcp/${TOKEN}`])("answers 404 on %s", async (path) => {
+    expect((await fetch(`${base}${path}`, { method: "POST", body: "{}" })).status).toBe(404);
   });
 
-  it("answers 404 outside /mcp and /health", async () => {
-    expect((await fetch(`${base}/other`)).status).toBe(404);
-  });
-
-  it.each([
-    ["the Authorization header", "/mcp", { Authorization: `Bearer ${TOKEN}` }],
-    ["the path", `/mcp/${TOKEN}`, {}],
-  ])("serves the upstream tools with the token in %s", async (_, path, headers) => {
-    const client = await connect(path, headers);
+  it("serves the upstream tools with MCP_API_TOKEN in the Authorization header", async () => {
+    const client = await connect("/mcp", { Authorization: `Bearer ${TOKEN}` });
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names).toContain("listActivities");
     expect(names).toContain("downloadActivityFit");
@@ -129,6 +188,265 @@ describe("remote HTTP server", () => {
     socket.destroy();
     await once(socket, "close");
     expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("signs the owner in and serves MCP with the access token", async () => {
+    const { status, body } = await register();
+    expect(status).toBe(201);
+    expect(body).toMatchObject({ redirect_uris: [CALLBACK], token_endpoint_auth_method: "none" });
+    const clientId = String(body.client_id);
+
+    const pageAnswer = await fetch(authorizeUrl(clientId));
+    expect(pageAnswer.status).toBe(200);
+    expect(pageAnswer.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    const html = await pageAnswer.text();
+    expect(html).toContain('type="password"');
+    expect(html).toContain("<strong>claude.ai</strong>");
+    const request = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? "";
+
+    const back = await post("/authorize", { request, password: TOKEN });
+    expect(back.status).toBe(302);
+    const location = new URL(back.headers.get("location") ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe(CALLBACK);
+    expect(location.searchParams.get("state")).toBe("xyz");
+    expect(location.searchParams.get("iss")).toBe(base);
+
+    const r = await exchange(clientId, location.searchParams.get("code") ?? "");
+    expect(r.status).toBe(200);
+    const tokens = (await r.json()) as Record<string, unknown>;
+    expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 30 * 86400 });
+
+    const client = await connect("/mcp", {
+      Authorization: `Bearer ${String(tokens.access_token)}`,
+    });
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain("listActivities");
+    await client.close();
+  });
+
+  it("gives new tokens for a refresh token", async () => {
+    const { clientId, code } = await signIn();
+    const first = (await (await exchange(clientId, code)).json()) as Record<string, string>;
+    const r = await post("/token", {
+      grant_type: "refresh_token",
+      client_id: clientId,
+      refresh_token: first.refresh_token,
+    });
+    expect(r.status).toBe(200);
+    const tokens = (await r.json()) as Record<string, string>;
+    const mcp = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokens.access_token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    expect(mcp.status).toBe(200);
+  });
+
+  it("shows the page again on a wrong password, without a redirect", async () => {
+    const clientId = String((await register()).body.client_id);
+    const request = await signInRequest(clientId);
+    const r = await post("/authorize", { request, password: "b".repeat(40) });
+    expect(r.status).toBe(401);
+    const html = await r.text();
+    expect(html).toContain("The password is not correct.");
+    expect(html).toContain(`value="${request}"`);
+  });
+
+  it("refuses a code with a wrong PKCE verifier", async () => {
+    const { clientId, code } = await signIn();
+    const r = await exchange(clientId, code, "w".repeat(50));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "invalid_grant" });
+  });
+
+  it("refuses a code for another client or redirect URI", async () => {
+    const { clientId, code } = await signIn();
+    const other = String((await register()).body.client_id);
+    expect((await exchange(other, code)).status).toBe(400);
+    const r = await post("/token", {
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: "https://claude.ai/other",
+      code_verifier: VERIFIER,
+    });
+    expect(r.status).toBe(400);
+  });
+
+  it.each([
+    [[]],
+    [["http://evil.test/cb"]],
+    [["not a url"]],
+    [[CALLBACK, 7]],
+    ["https://claude.ai/cb"],
+  ])("refuses to register the redirect URIs %j", async (uris) => {
+    expect((await register(uris)).status).toBe(400);
+  });
+
+  it("refuses a registration that is not JSON", async () => {
+    const r = await fetch(`${base}/register`, { method: "POST", body: "{" });
+    expect(r.status).toBe(400);
+  });
+
+  it.each([
+    ["an unregistered redirect URI", { redirect_uri: "https://evil.test/cb" }],
+    ["no PKCE", { code_challenge: "" }],
+    ["plain PKCE", { code_challenge_method: "plain" }],
+    ["another response type", { response_type: "token" }],
+  ])("answers the sign-in page with 400 and no redirect for %s", async (_, params) => {
+    const clientId = String((await register()).body.client_id);
+    const r = await fetch(authorizeUrl(clientId, params), { redirect: "manual" });
+    expect(r.status).toBe(400);
+    expect(r.headers.get("location")).toBeNull();
+    const html = await r.text();
+    expect(html).toContain("This sign-in link is not valid or has expired.");
+    expect(html).not.toContain('type="password"');
+  });
+
+  it("answers 400 to a sign-in page with an unknown client", async () => {
+    expect((await fetch(authorizeUrl("forged.client"))).status).toBe(400);
+  });
+
+  it("answers 400 to a sign-in without a valid request", async () => {
+    expect((await post("/authorize", { password: TOKEN })).status).toBe(400);
+    expect((await post("/authorize", { request: "x.y", password: TOKEN })).status).toBe(400);
+    const r = await fetch(`${base}/authorize`, { method: "POST", body: "x", redirect: "manual" });
+    expect(r.status).toBe(400);
+  });
+
+  it("refuses a forged access token", async () => {
+    const { clientId, code } = await signIn();
+    const { access_token } = (await (await exchange(clientId, code)).json()) as Record<
+      string,
+      string
+    >;
+    const [body, sig] = access_token.split(".");
+    const claims = JSON.parse(Buffer.from(body, "base64url").toString());
+    const changed = Buffer.from(JSON.stringify({ ...claims, exp: claims.exp + 1 })).toString(
+      "base64url",
+    );
+    for (const forged of [
+      `${changed}.${sig}`,
+      `${body}.${sig.slice(1)}`,
+      `${body}.${sig[0] === "A" ? "B" : "A"}${sig.slice(1)}`,
+    ]) {
+      const r = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${forged}` },
+        body: "{}",
+      });
+      expect(r.status).toBe(401);
+    }
+  });
+
+  it("refuses a token of the wrong kind", async () => {
+    const { clientId, code } = await signIn();
+    const tokens = (await (await exchange(clientId, code)).json()) as Record<string, string>;
+    for (const wrong of [tokens.refresh_token, code, clientId]) {
+      const r = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${wrong}` },
+        body: "{}",
+      });
+      expect(r.status).toBe(401);
+    }
+    for (const wrong of [tokens.access_token, code]) {
+      const r = await post("/token", {
+        grant_type: "refresh_token",
+        client_id: clientId,
+        refresh_token: wrong,
+      });
+      expect(r.status).toBe(400);
+    }
+    expect((await exchange(clientId, tokens.refresh_token)).status).toBe(400);
+    expect((await exchange(clientId, clientId)).status).toBe(400);
+  });
+
+  it("refuses an unknown grant type", async () => {
+    const r = await post("/token", { grant_type: "client_credentials" });
+    expect(await r.json()).toEqual({ error: "unsupported_grant_type" });
+    expect((await fetch(`${base}/token`, { method: "POST", body: "x" })).status).toBe(400);
+  });
+
+  describe("with a fake clock", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("refuses an expired code, sign-in request and access token", async () => {
+      const clientId = String((await register()).body.client_id);
+      const request = await signInRequest(clientId);
+      const { code } = await signIn();
+      const { access_token } = (await (await exchange(clientId, code)).json()) as Record<
+        string,
+        string
+      >;
+      const { code: oldCode, clientId: oldClient } = await signIn();
+
+      vi.advanceTimersByTime(601_000);
+      expect((await post("/authorize", { request, password: TOKEN })).status).toBe(400);
+      expect((await exchange(oldClient, oldCode)).status).toBe(400);
+
+      vi.advanceTimersByTime(30 * 86400_000);
+      const r = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${access_token}` },
+        body: "{}",
+      });
+      expect(r.status).toBe(401);
+    });
+  });
+
+  it("closes the connection of a request body over 1 MB", async () => {
+    await expect(
+      fetch(`${base}/token`, { method: "POST", body: "x".repeat(1_000_001) }),
+    ).rejects.toThrow();
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("serves the protected resource metadata", async () => {
+    const r = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`);
+    expect(await r.json()).toMatchObject({
+      resource: `${base}/mcp`,
+      authorization_servers: [base],
+    });
+  });
+
+  it("serves the authorization server metadata", async () => {
+    const r = await fetch(`${base}/.well-known/oauth-authorization-server`);
+    expect(await r.json()).toEqual({
+      issuer: base,
+      authorization_endpoint: `${base}/authorize`,
+      token_endpoint: `${base}/token`,
+      registration_endpoint: `${base}/register`,
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+      authorization_response_iss_parameter_supported: true,
+    });
+  });
+
+  it("takes the issuer from RENDER_EXTERNAL_URL", async () => {
+    const other = main({
+      MCP_API_TOKEN: TOKEN,
+      PORT: "0",
+      RENDER_EXTERNAL_URL: "https://x.onrender.com",
+    });
+    await once(other, "listening");
+    const port = (other.address() as AddressInfo).port;
+    const r = await fetch(`http://localhost:${port}/.well-known/oauth-protected-resource/mcp`);
+    other.close();
+    expect(await r.json()).toMatchObject({
+      resource: "https://x.onrender.com/mcp",
+      authorization_servers: ["https://x.onrender.com"],
+    });
   });
 
   it("answers /health without a token", async () => {
