@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: garmin-personal-mcp
+    runtime: node
+    plan: free
+    buildCommand: npm install -g pnpm && pnpm install --frozen-lockfile && pnpm build && pnpm exec tsdown -c tsdown.http.config.ts
+    startCommand: node dist/http.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "26"
+      - key: GARMIN_PERSONAL_API_KEY
+        sync: false
+      - key: MCP_API_TOKEN
+        generateValue: true
+      - key: GARMIN_DATA_DIR
+        value: /tmp/garmin-data
