@@ -71,6 +71,12 @@ Then answer in chat, in this order, short:
   (N days; a mean needs 7)": give the number. A month without a row is "n/a". When
   `settings.exclude` has "recovery", leave this part out. Else a missing `hrv` or `rhr` is "n/a (not
   in the cache)".
+  When a month before the month of today has no row for `hrv` or `rhr`, add one line: the review
+  does not fetch it, and the cache has no value for it. When one of these months ends on or after
+  {{reach}}, offer also: I can ask for the dashboard data of 52 weeks with `recoveryHistory`, then
+  for this review again. That reaches back to {{reach}}, adds only what the watch records, and can
+  need many Garmin requests. If I did this already, Garmin has no more. Do not call it now. For a
+  month that ends before {{reach}}, offer no way.
 
 Every number comes from the tool result: do not compute one. **Never invent or estimate a missing
 value**: a null or missing value shows as "n/a", never as 0. Do not mention the data or the sports

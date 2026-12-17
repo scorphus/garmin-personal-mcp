@@ -7,8 +7,10 @@
   Garmin token endpoint.
 - **Access token**: the server keeps the token in memory only. It never writes the key or the
   token to the log, and no tool returns them.
-- **Ids**: tool results leave out your Garmin user id, name and profile image, and the ids of
-  your devices and daily records. This applies also to `raw` answers and to `garminGet`.
+- **Ids and personal details**: tool results leave out your Garmin user id, name, user name, email
+  address, birth date and profile image, and the ids of your devices and daily records. They leave
+  out the location of a profile too, but not the place of an activity. This applies also to `raw`
+  answers and to `garminGet`.
 - **Read-only**: the server sends only GET requests to the Personal API. It sends one POST request
   to get the token.
 - **Exercise catalogue**: the server gets the catalogue from `connect.garmin.com` without your
@@ -17,10 +19,16 @@
   requests that the page and its custom widgets send in the background with fetch or
   XMLHttpRequest, and images, scripts and styles from the web. It does not cover WebRTC
   connections, and it cannot stop code that opens another web address. Add only custom widgets
-  that you asked for. A freeform page is code that the assistant writes. The prompt asks for a
+  that you asked for. The server asks you before it saves new widget code in the widget library,
+  which goes into every page. It never takes the widgets of a page into the library by itself,
+  because the page can come from another person.
+- **Freeform page**: a freeform page is code that the assistant writes. The prompt asks for a
   policy and for a Chart.js tag with a hash. The server does not check this code, so a freeform
-  page can have no policy and can load any script from the web. A freeform page from an older
-  version has no policy until you build it again.
+  page can have no policy and can load any script from the web. The server asks you before it saves
+  such a page, also in place of a page that exists. A yes is for that exact code only. A freeform
+  page from an older version has no policy until you build it again.
+- **Questions**: the server asks in a form of your client. A client that cannot show a form gets no
+  question, and the server then saves the widget or the page at once.
 - **Dashboard in the chat**: each tool tells the client that only the assistant can call it (MCP
   Apps visibility `model`). A client that obeys this rule does not let the page in the chat, or a
   custom widget in it, call a tool.
@@ -47,6 +55,9 @@
   that provider. The server cannot control this.
 - **Paths**: `garminGet` accepts only a relative API path. It refuses a full URL and `..`, so
   the token goes only to the Personal API host.
+- **Windows**: a dashboard path on another computer (`\\server\share`) is refused before the server
+  opens it, because Windows signs in to that computer when a file is opened. A data folder that you
+  put on a share still works. The server starts `icacls` and `schtasks` from the `System32` folder.
 - **Revoke the key**: you can revoke the key at any time on the Garmin Connect page where you
   created it.
 

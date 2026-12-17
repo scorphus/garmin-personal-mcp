@@ -859,7 +859,15 @@ describe("year longest session", () => {
       name: "Long ride",
       sport: "cycling",
       hours: 2.3,
+      seconds: 8400,
       km: 55.6,
+    });
+  });
+
+  it("keeps the exact seconds that the hours lose by rounding", () => {
+    expect(longest(run("2026-01-07", { duration: "1:32:40" }))).toMatchObject({
+      hours: 1.5,
+      seconds: 5560,
     });
   });
 
@@ -877,6 +885,7 @@ describe("year longest session", () => {
       date: "2026-01-07",
       sport: "running",
       hours: 1,
+      seconds: 3600,
       km: null,
     });
   });

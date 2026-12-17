@@ -29,7 +29,8 @@ works offline. A freeform page loads Chart.js from the web.
 - `preset` gives the built-in widgets on each board.
 - `blank` gives empty boards: you add the widgets that you want.
 - `freeform` lets the assistant design the whole page. This takes much longer, and each page looks
-  different.
+  different. Your client can ask you to confirm the new page in a form, because the server does not
+  check its code.
 
 In Claude Code, the arguments are in order and separated by spaces: first `weeks`, then `layout`.
 You can also give only the layout: `/mcp__garmin-personal__training-dashboard freeform`.

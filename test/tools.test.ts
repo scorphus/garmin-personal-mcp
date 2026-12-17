@@ -648,6 +648,67 @@ describe("activities", () => {
     }
   });
 
+  // made-up data: no test has the answer of a real profile
+  const PROFILE = {
+    id: 11,
+    profileId: 12,
+    garminGUID: "guid",
+    displayName: "d",
+    fullName: "Ann Example",
+    userName: "ann@example.com",
+    emailAddress: "ann@example.com",
+    firstName: "Ann",
+    lastName: "Example",
+    birthDate: "1900-02-03",
+    location: "Exampletown",
+    profileImageUrlLarge: "https://example.com/l.png",
+    profileImageUrlMedium: "https://example.com/m.png",
+    profileImageUrlSmall: "https://example.com/s.png",
+    measurementSystem: "metric",
+  };
+
+  it("garminGet leaves out the personal details of a profile, at any depth", async () => {
+    api.getJson.mockResolvedValue(PROFILE);
+    expect(JSON.parse(await tools.garminGet("/userprofile-service/socialProfile"))).toEqual({
+      measurementSystem: "metric",
+    });
+    api.getJson.mockResolvedValue({ a: [{ b: PROFILE }, { c: 1 }] });
+    expect(JSON.parse(await tools.garminGet("/x"))).toEqual({
+      a: [{ b: { measurementSystem: "metric" } }, { c: 1 }],
+    });
+  });
+
+  it.each([
+    "userName",
+    "emailAddress",
+    "firstName",
+    "lastName",
+    "fullName",
+    "birthDate",
+    "garminGUID",
+    "profileImageUrlLarge",
+  ])("takes an object with %s as a profile: its id and location go too", async (key) => {
+    api.getJson.mockResolvedValue({ id: 1, location: "Exampletown", [key]: "x", keep: 2 });
+    expect(await tools.garminGet("/x")).toBe('{"keep":2}');
+  });
+
+  it("keeps the id and the location of what is not a profile, also around one", async () => {
+    const other = { id: 5, location: "Pool 2", locationName: "Exampletown", name: "Swim" };
+    api.getJson.mockResolvedValue([{ ...other, author: PROFILE }, { location: { lat: 1 } }]);
+    expect(JSON.parse(await tools.garminGet("/x"))).toEqual([
+      { ...other, author: { measurementSystem: "metric" } },
+      { location: { lat: 1 } },
+    ]);
+  });
+
+  it("leaves out an item that has only the details of a profile", async () => {
+    const { measurementSystem: _kept, ...details } = PROFILE;
+    api.getJson.mockResolvedValue({ friends: [details, { id: 1 }] });
+    expect(await tools.garminGet("/x")).toBe('{"friends":[{"id":1}]}');
+    api.getJson.mockResolvedValue(details);
+    expect(await tools.garminGet("/x")).toBe("{}");
+  });
+
   it("getSleep answers one compact row for the night", async () => {
     api.getJson.mockResolvedValue(night("2026-10-27"));
     expect(await tools.getSleep("2026-10-27")).toBe(
@@ -1394,7 +1455,12 @@ describe("MCP tools", () => {
       writer.write.mockResolvedValue({ wrote: 1 });
       writer.preview.mockResolvedValue({ previewed: 1 });
       writer.edit.mockResolvedValue({ edited: 1 });
-      writer.removals.mockResolvedValue({ widgets: [], languages: ["de"], code: [] });
+      writer.removals.mockResolvedValue({
+        widgets: [],
+        pageWidgets: [],
+        languages: ["de"],
+        code: [],
+      });
       dashboard.getDashboardData.mockResolvedValue('{"end":"2026-10-26"}');
     });
 

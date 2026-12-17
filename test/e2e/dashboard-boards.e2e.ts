@@ -158,6 +158,48 @@ function leftOut() {
   return { runs, day, left };
 }
 
+const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+const hrvLine = async (hrv: { hrv: number }[]) => {
+  const { page, errors } = await open(
+    browser,
+    pageFile({ data: { ...data, v: DASHBOARD_VERSION, hrv } }),
+    { hash: "#recovery" },
+  );
+  expect(errors).toEqual([]);
+  return (await chartDataset(page, "hrv", "7-day average")).data as number[];
+};
+
+const kmRide = (start: string, km: number) => bikeRide(start, { km });
+const kmRun = (start: string, km: number) =>
+  bikeRide(start, { type: "running", sport: "running", km });
+const volumeLine = async (extra: object, hash = "") => {
+  const { page, errors } = await open(
+    browser,
+    pageFile({ data: { ...data, v: DASHBOARD_VERSION, ...extra } }),
+    { hash },
+  );
+  const widget = hash === "" ? "weeklyVolume" : "typeWeekly";
+  await page.click(`[data-id=${widget}] .picker >> text=Distance`);
+  expect(errors).toEqual([]);
+  return (await chartDataset(page, widget, "4-week average")).data as (number | null)[];
+};
+
+const namedRun = (start: string, km: number, name: string) => ({ ...kmRun(start, km), name });
+
+/** The value and all sub texts of the tile "HRV last night" of the Overview. */
+const overviewHrv = (hrv: unknown[]) =>
+  open(browser, pageFile({ data: { ...data, v: DASHBOARD_VERSION, hrv } })).then(
+    async ({ page, errors }) => {
+      const tile = page.locator("[data-id=kpis] .kpi", { hasText: "HRV last night" });
+      const out = {
+        value: await tile.locator(".kpi-value").textContent(),
+        subs: await tile.locator(".kpi-sub").allTextContents(),
+      };
+      expect(errors).toEqual([]);
+      return out;
+    },
+  );
+
 describe("overview widgets", () => {
   it("shows a tooltip on every chart", async () => {
     const { page, errors } = await open(browser, pageFile());
@@ -248,6 +290,22 @@ describe("overview widgets", () => {
       expect(s["Resting HR"][1]).toBe("from Oct 25");
       expect(s["HRV status"]).toEqual([]);
       expect(errors).toEqual([]);
+    });
+
+    it("says the date of an HRV value that is not from the last day, Overview", async () => {
+      const { value, subs } = await overviewHrv(oldHrv);
+      expect(value).not.toBe("n/a");
+      expect(subs.at(-1)).toBe("from Oct 24");
+    });
+
+    it("says no date for the HRV of the last day, Overview", async () => {
+      const { subs } = await overviewHrv(data.hrv);
+      expect(subs.length).toBeGreaterThan(0);
+      expect(subs.some((x) => x.startsWith("from"))).toBe(false);
+    });
+
+    it("has n/a and no line without HRV rows, Overview", async () => {
+      expect(await overviewHrv([])).toEqual({ value: "n/a", subs: [] });
     });
 
     it("does not say a date for a readiness value that the last day lacks", async () => {
@@ -906,6 +964,88 @@ describe("overview widgets", () => {
     });
   });
 
+  describe("the average lines start with the days and weeks before the window", () => {
+    it("averages the 7 nights that end on the first night shown, not the nights shown so far", async () => {
+      const line = await hrvLine(data.hrv);
+      const values: number[] = data.hrv.map((r: { hrv: number }) => r.hrv);
+      const first = values.length - 14;
+      expect(line).toHaveLength(14);
+      expect(line[0]).toBeCloseTo(mean(values.slice(first - 6, first + 1)), 5);
+      // the line of the last night is unchanged
+      expect(line[13]).toBeCloseTo(mean(values.slice(-7)), 5);
+      // the rows shown alone would give another mean: the test fails when the line is cut first
+      expect(mean(values.slice(first, first + 1))).not.toBeCloseTo(line[0]!, 1);
+    });
+
+    it("starts with the first value when the page has fewer than 14 nights", async () => {
+      const rows = data.hrv.slice(-5);
+      const line = await hrvLine(rows);
+      expect(line).toHaveLength(5);
+      expect(line[0]).toBe(rows[0].hrv);
+      expect(line[1]).toBeCloseTo((rows[0].hrv + rows[1].hrv) / 2, 5);
+    });
+
+    // the window starts on Monday 2026-08-03; the three weeks before are 07-13, 07-20 and 07-27
+    const before = [kmRide("2026-07-14", 40), kmRide("2026-07-21", 60), kmRide("2026-07-28", 80)];
+
+    it("averages the first weeks with the three weeks before the window", async () => {
+      const line = await volumeLine({
+        activities: [kmRide("2026-08-04", 20)],
+        previousActivities: before,
+      });
+      expect(line[0]).toBe(50);
+      expect(line[1]).toBe(40);
+    });
+
+    it("counts only the type and the names of the board in those weeks", async () => {
+      const line = await volumeLine(
+        {
+          // two sessions in the window: a board with one shows a note, not the chart
+          activities: [kmRun("2026-08-04", 8), kmRun("2026-08-05", 0)],
+          previousActivities: [...before, kmRun("2026-07-28", 4)],
+        },
+        "#running",
+      );
+      expect(line[0]).toBe(3);
+    });
+
+    it("counts only the chosen names in those weeks", async () => {
+      const line = await volumeLine(
+        {
+          activities: [namedRun("2026-08-04", 8, "Easy"), namedRun("2026-08-05", 0, "Easy")],
+          // the run of another name in the same week before the window must not count
+          previousActivities: [
+            namedRun("2026-07-28", 4, "Easy"),
+            namedRun("2026-07-29", 100, "Long"),
+          ],
+        },
+        "#running~Easy",
+      );
+      expect(line[0]).toBe(3);
+    });
+
+    it("does not count a week that the page has no data for as a 0", async () => {
+      const line = await volumeLine({
+        prevStart: data.start,
+        activities: [kmRide("2026-08-04", 20)],
+        previousActivities: [],
+      });
+      // week 1 alone, then week 1 and the empty week 2: never a quarter of the first week
+      expect(line[0]).toBe(20);
+      expect(line[1]).toBe(10);
+    });
+
+    it("counts the weeks from the start of the earlier period when it is less than 3 weeks before", async () => {
+      const line = await volumeLine({
+        prevStart: "2026-07-27",
+        activities: [kmRide("2026-08-04", 20)],
+        previousActivities: [kmRide("2026-07-14", 400), kmRide("2026-07-28", 80)],
+      });
+      // the week of 07-20 is not before the period: only 07-27 and the first week count
+      expect(line[0]).toBe(50);
+    });
+  });
+
   describe("a week without a load in the Load safety chart", () => {
     it("leaves a gap in the bars for sessions without a load, and an empty week is 0", async () => {
       const { bars } = await loadSafety([
@@ -1226,6 +1366,25 @@ describe("overview widgets", () => {
       expect(errors).toEqual([]);
     });
   });
+
+  it.each([
+    // the reader's saved language counts only when the page offers it
+    ["de", "it"],
+    ["en", "en"],
+    ["auto", "en"],
+    ["constructor", "it"],
+  ])(
+    "opens a page of English and Italian with the saved language %s in %s",
+    async (saved, lang) => {
+      const file = pageFile({ settings: { languages: ["en", "it"], language: "it" } });
+      const { page, errors } = await open(browser, file, {
+        locale: "en-US",
+        init: `localStorage.setItem("garmin-lang", ${JSON.stringify(saved)})`,
+      });
+      expect(await page.evaluate(() => document.documentElement.lang)).toBe(lang);
+      expect(errors).toEqual([]);
+    },
+  );
 
   it("shows the widgets in Italian", async () => {
     const { page, errors } = await open(

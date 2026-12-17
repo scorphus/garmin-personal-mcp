@@ -171,6 +171,8 @@ export interface EditOptions {
  */
 export interface Removals {
   widgets: string[];
+  /** custom widgets that are not in the widget library, and whose code the edit deletes or changes */
+  pageWidgets: string[];
   languages: string[];
   code: { id: string; code: string }[];
 }
@@ -217,6 +219,9 @@ export class UnwritableBlockError extends Error {
 
 /** A block of the page that is not valid JSON or has the wrong shape; only a hand edit makes one. */
 class BadBlockError extends Error {}
+
+/** `readExisting` refused a year card: a file with a `garmin-data` block that is no dashboard page. */
+export class YearCardError extends Error {}
 
 /** The JSON text of a block value. A depth check before the write fails at one depth, so the real write is caught. */
 function jsonOf(block: Block, value: unknown, space?: number): string {
@@ -357,8 +362,15 @@ function serverOf(page: string): string {
   }
 }
 
+/** Whether the text is a year card: its data block starts with the key `card`, as `cardPage` writes it.
+ * A card edited by hand can have another form: this is accepted. */
+export function isYearCard(page: string): boolean {
+  return /\/\*\s*garmin-data:start\s*\*\/\s*\{\s*"card"\s*:/.test(page);
+}
+
 /** What the data block of a page says; undefined when the text is not a dashboard page. */
 export function pageInfo(page: string): { server: string; updated: unknown } | undefined {
+  if (isYearCard(page)) return undefined;
   try {
     const data = readBlock(page, "data");
     return isObject(data) ? { server: serverOf(page), updated: data.updated } : undefined;
@@ -416,6 +428,18 @@ function carryLanguages(next: string, old: string): string {
     return writeBlock(next, "i18n", textsOf(old));
   } catch {
     return writeBlock(next, "i18n", {});
+  }
+}
+
+/**
+ * `next` with the custom widgets of `old` that can run, as the library can miss them; none when the block
+ * cannot be read or written: a new layout is the way out of a broken page.
+ */
+function carryWidgets(next: string, old: string): string {
+  try {
+    return writeBlock(next, "widgets", sortWidgets(widgetsOf(old)).good);
+  } catch {
+    return next;
   }
 }
 
@@ -673,6 +697,26 @@ function checkSettings(s: Settings): Settings {
   };
 }
 
+/** The checks of a write that need no file and no data; gives the checked settings. */
+function checkOptions(o: WriteOptions): Settings | undefined {
+  const { notes = [], layout, page, settings, answers } = o;
+  if (layout && page) {
+    throw new Error(
+      "Give either `layout` (a page from the template) or `page` (your own page), not both",
+    );
+  }
+  if (settings && answers) {
+    throw new Error("Give either `settings` or `answers` (it keeps the other settings), not both");
+  }
+  if (page !== undefined && !marker("data").test(page)) {
+    throw new Error("`page` has no /* garmin-data:start */ ... /* garmin-data:end */ block");
+  }
+  if (notes.length > MAX_NOTES) {
+    throw new Error(`At most ${MAX_NOTES} notes`);
+  }
+  return settings === undefined ? undefined : checkSettings(settings);
+}
+
 export class DashboardWriter {
   /** Writes run one at a time, so two calls never mix their pages. */
   #queue: Promise<unknown> = Promise.resolve();
@@ -816,7 +860,7 @@ export class DashboardWriter {
         // a fixed rev: a layout edited in the chat stays for the next view
         page = writeBlock(page, "layout", { rev: "preset", base: "preset", boards: {} });
       }
-      page = await this.#withLibrary(page, old);
+      page = await this.#withLibrary(page);
       const raw = JSON.parse(
         await this.#data(
           weeksFor(options.weeks, settings, old),
@@ -844,24 +888,8 @@ export class DashboardWriter {
 
   async #write(options: WriteOptions, again = false): Promise<WriteResult> {
     this.#skipped = []; // not every write reads the library
-    const { weeks, notes = [], layout, page, path, settings, answers, onlyExisting } = options;
-    if (layout && page) {
-      throw new Error(
-        "Give either `layout` (a page from the template) or `page` (your own page), not both",
-      );
-    }
-    if (settings && answers) {
-      throw new Error(
-        "Give either `settings` or `answers` (it keeps the other settings), not both",
-      );
-    }
-    if (page !== undefined && !marker("data").test(page)) {
-      throw new Error("`page` has no /* garmin-data:start */ ... /* garmin-data:end */ block");
-    }
-    if (notes.length > MAX_NOTES) {
-      throw new Error(`At most ${MAX_NOTES} notes`);
-    }
-    const asked = settings === undefined ? undefined : checkSettings(settings);
+    const { weeks, notes = [], layout, page, path, answers, onlyExisting } = options;
+    const asked = checkOptions(options);
     const target = this.#target(path);
     const old = await readExisting(target);
     if (onlyExisting && old === undefined) {
@@ -899,9 +927,9 @@ export class DashboardWriter {
         base: layout ?? "preset",
         boards: {},
       });
-      // a new layout starts the boards again; the languages that the user added stay
+      // a new layout starts the boards again; the languages and the custom widgets of the page stay
       if (old !== undefined && oldCode?.from === "template") {
-        next = carryLanguages(next, old);
+        next = carryWidgets(carryLanguages(next, old), old);
       }
       kind = old === undefined ? "created" : "replaced";
     } else if (
@@ -974,15 +1002,7 @@ export class DashboardWriter {
     }
     // before the library: a refusal changes no file
     if (hasLanguages(next)) textsOf(next);
-    if (page === undefined) {
-      try {
-        next = await this.#withLibrary(next, old);
-      } catch (e) {
-        // a new layout is the way out: widgets of the old page that cannot be written do not start the library
-        if (!layout || !(e instanceof UnwritableBlockError || e instanceof BadBlockError)) throw e;
-        next = await this.#withLibrary(next, undefined);
-      }
-    }
+    if (page === undefined) next = await this.#withLibrary(next);
     const due = await this.schedule.due(target);
     next = withData(next, raw, own, notes, due, await this.#year(own));
     // first, so that a damaged block stops the call before the page changes
@@ -1040,7 +1060,7 @@ export class DashboardWriter {
 
   /**
    * What `edit` would delete with no backup. It runs every check of `edit` and writes no page, .bak
-   * or library; like a read, it can start a missing library.
+   * or library.
    */
   removals(options: EditOptions): Promise<Removals> {
     const run = this.#queue.then(async () => (await this.#check(options)).removals);
@@ -1131,11 +1151,14 @@ export class DashboardWriter {
     } catch (e) {
       throw unreadable(e, target);
     }
-    library = await this.#library(widgets);
+    library = await this.#library();
     // the entries of the file before this call, also those that cannot run
     const saved = new Set([...library, ...this.#skipped].map((w) => w.id));
+    // not in the library: no file has the code of these but this page
+    const pageOnly = widgets.filter((w) => !library.some((l) => l.id === w.id));
     widgets = merged(widgets, library);
-    const codeBefore = new Map(widgets.map((w) => [w.id, w.code]));
+    // only the library: the user approved no code of the page, which can come from somebody else
+    const codeBefore = new Map(library.map((w) => [w.id, w.code]));
     let layoutChanged = false;
 
     if (o.layout !== undefined) {
@@ -1224,8 +1247,15 @@ export class DashboardWriter {
         page = writeBlock(page, "i18n", texts);
       }
     }
+    const listed = [...forget].filter((id) => saved.has(id));
     const removals: Removals = {
-      widgets: [...forget].filter((id) => saved.has(id)),
+      widgets: listed,
+      pageWidgets: pageOnly
+        .filter((w) => !listed.includes(w.id))
+        .filter((w) => !widgets.some((x) => x.id === w.id && x.code === w.code))
+        // the same call saves this code in the library
+        .filter((w) => !library.some((x) => x.id === w.id && x.code === w.code))
+        .map((w) => w.id),
       languages: o.removeLanguages ?? [],
       // the code as saved: a widget forgotten in the same call is not saved
       code: library
@@ -1236,23 +1266,19 @@ export class DashboardWriter {
   }
 
   /**
-   * The widget library. Without a library file, the first page that has custom widgets starts it, so
-   * the widgets made before the library existed join it.
+   * The widget library; empty without a library file. The widgets of a page never start it: the page can
+   * come from somebody else, and the library goes into every page. They stay in their own page.
    */
-  async #library(seed: CustomWidget[]): Promise<CustomWidget[]> {
+  async #library(): Promise<CustomWidget[]> {
     const file = resolve(this.dataDir, LIBRARY_FILE);
     let text: string;
     try {
       text = await readFile(file, "utf8");
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      // these entries are in the page, not in the file, so saving must not add them
+      // the bad entries of an earlier read: saving must not bring them back
       this.#skipped = [];
-      const { bad } = sortWidgets(seed);
-      // the entries as they are: a page block that cannot be written back must still refuse the write
-      const good = seed.filter((w) => !bad.some((b) => b.raw === w));
-      if (good.length > 0) await this.#saveLibrary(good);
-      return good;
+      return [];
     }
     // an unreadable library stops the call: writing over it would lose the user's widgets
     let list: unknown;
@@ -1291,12 +1317,10 @@ export class DashboardWriter {
     };
   }
 
-  /** The page with the library in its widgets block; `old` is the page that it replaces, to start the library. */
-  async #withLibrary(page: string, old: string | undefined): Promise<string> {
+  /** The page with the library in its widgets block. */
+  async #withLibrary(page: string): Promise<string> {
     if (!marker("widgets").test(page)) return page;
-    const own = widgetsOf(page);
-    const before = old === undefined ? [] : widgetsOf(old);
-    return writeBlock(page, "widgets", merged(own, await this.#library(before)));
+    return writeBlock(page, "widgets", merged(widgetsOf(page), await this.#library()));
   }
 
   /**
@@ -1338,9 +1362,17 @@ export class DashboardWriter {
     return target;
   }
 
+  /** The file that a write with `page` goes to, after the checks that need no data: a refused call asks nothing. */
+  async pageFile(options: WriteOptions): Promise<string> {
+    checkOptions(options);
+    const target = this.#target(options.path);
+    await readExisting(target);
+    return target;
+  }
+
   /** The page file: relative paths sit in the data dir; only .html files. */
   #target(path: string | undefined): string {
-    return pageTarget(this.dataDir, path);
+    return localTarget(this.dataDir, path);
   }
 }
 
@@ -1358,10 +1390,33 @@ export function inFolder(
 }
 
 /** The absolute page file: a relative path is inside the data dir; only .html files. */
-export function pageTarget(dataDir: string, path: string | undefined): string {
-  const target = resolve(dataDir, expandHome(path || DASHBOARD_FILE));
+export function pageTarget(
+  dataDir: string,
+  path: string | undefined,
+  p: Pick<typeof nodePath, "resolve"> = nodePath,
+): string {
+  const target = p.resolve(dataDir, expandHome(path || DASHBOARD_FILE));
   if (!/\.html$/i.test(target)) {
     throw new Error(`The dashboard must be an .html file: ${target}`);
+  }
+  return target;
+}
+
+/**
+ * `pageTarget` for a path that a tool or a command gives. It refuses a Windows network path (\\server\share)
+ * outside the data dir: Windows signs in to that computer when the file is opened, so before any question.
+ */
+export function localTarget(
+  dataDir: string,
+  path: string | undefined,
+  p: Pick<typeof nodePath, "relative" | "isAbsolute" | "sep" | "resolve"> = nodePath,
+): string {
+  const target = pageTarget(dataDir, path, p);
+  // on macOS and Linux an absolute path never starts with a backslash
+  if (target.startsWith("\\\\") && !inFolder(dataDir, target, p)) {
+    throw new Error(
+      `The dashboard cannot be on another computer: ${target}. Use a path in the data folder or on a drive letter`,
+    );
   }
   return target;
 }
@@ -1551,6 +1606,9 @@ export async function readExisting(target: string): Promise<string | undefined> 
     return undefined;
   }
   const page = await readFile(target, "utf8");
+  if (isYearCard(page)) {
+    throw new YearCardError(`${target} is a year card, not a dashboard page: it is left as it is`);
+  }
   if (!marker("data").test(page)) {
     throw new Error(
       `${target} is not a dashboard page (no garmin-data block): it is left as it is`,
@@ -1582,9 +1640,10 @@ export function registerDashboardWriter(server: McpServer, writer: DashboardWrit
         "the result lists the ones that the page shows in `addedWidgets` (board -> widget ids).",
         "`layout` writes a new page",
         "from the template: `preset` (the default widgets) or `blank` (empty boards). It keeps the languages",
-        "added with editDashboard `languages`. `page` writes your own",
+        "added with editDashboard `languages`, and the custom widgets of the page. `page` writes your own",
         "page code instead; it must contain /* garmin-data:start */null/* garmin-data:end */. A replaced",
-        "page is kept as <file>.bak. The .bak keeps the page from before the build: a write that follows",
+        "page is kept as <file>.bak. Before `page` is written, the user can be asked to confirm; after a no the result",
+        "has `declined` and nothing was written. The .bak keeps the page from before the build: a write that follows",
         "within 15 minutes (the notes, a new title) does not replace it.",
         "`notes`: at most 5 plain-text coach notes; the server escapes them.",
         "`settings` replace the page's settings (title, headline, sports, data to leave out, languages,",
@@ -1701,15 +1760,35 @@ export function registerDashboardWriter(server: McpServer, writer: DashboardWrit
     async ({ preview, ...a }, ctx) => {
       // a new page anywhere holds the user's health data: the user, not the model, picks the place
       const outside = preview ? undefined : await writer.newOutside(a.path);
-      if (outside !== undefined) {
-        const question = `Create a dashboard page outside the data folder: ${outside}? It holds your health data. Confirm?`;
-        const c = confirm(server, ctx, question, question);
+      // its code can send the data away, and text in the Garmin data can steer the model
+      const own = preview || a.page === undefined ? undefined : await writer.pageFile(a);
+      const path = outside ?? own;
+      if (path !== undefined) {
+        const question = [
+          ...(outside === undefined
+            ? []
+            : [
+                `Create a dashboard page outside the data folder: ${outside}? It holds your health data.`,
+              ]),
+          ...(own === undefined
+            ? []
+            : [
+                `Save a whole page with its own code as ${own}: the server does not check this code. It can read your data and send it to the web. Say yes only if you asked for a page of your own design.`,
+              ]),
+          "Confirm?",
+        ].join(" ");
+        // a page is too long for a form, so the key binds the answer to it: a yes to other code is no answer
+        const key =
+          own === undefined
+            ? question
+            : `page ${createHash("sha256")
+                .update(JSON.stringify([question, a.page]))
+                .digest("hex")}`;
+        const c = confirm(server, ctx, key, question);
         if ("ask" in c) return c.ask;
         if (c.answer === "no") {
           return {
-            content: [
-              { type: "text" as const, text: JSON.stringify({ path: outside, declined: true }) },
-            ],
+            content: [{ type: "text" as const, text: JSON.stringify({ path, declined: true }) }],
           };
         }
       }
@@ -1811,13 +1890,19 @@ export function registerDashboardWriter(server: McpServer, writer: DashboardWrit
     async (a, ctx) => {
       if (
         a.forgetWidgets !== undefined ||
+        a.removeWidgets !== undefined ||
         a.removeLanguages !== undefined ||
         a.widgets !== undefined
       ) {
         // checked before the question: the SDK calls this handler again with the answer
-        const { widgets, languages, code } = await writer.removals(a);
+        const { widgets, pageWidgets, languages, code } = await writer.removals(a);
         const parts = [
           ...(widgets.length > 0 ? [`Delete from the widget library: ${widgets.join(", ")}.`] : []),
+          ...(pageWidgets.length > 0
+            ? [
+                `Delete the code of these custom widgets, which are not in the widget library: ${pageWidgets.join(", ")}.`,
+              ]
+            : []),
           ...(languages.length > 0 ? [`Delete the added texts of: ${languages.join(", ")}.`] : []),
         ];
         if (parts.length > 0) parts.push("No backup.");

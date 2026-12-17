@@ -1,0 +1,37 @@
+name: Rerun a lost job
+
+# GitHub often has no free macOS runner and cancels the job: the CI run is then red although no test
+# failed. This starts that job again, at most three times. It never starts a job that failed.
+# The release is not here: a person starts its lost job again, because that job lets it publish.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Rerun
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-24.04
+    # the longest wait is 90 minutes, after the third attempt
+    timeout-minutes: 100
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      # the default branch, never the code of the pull request: this job can write
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Rerun the job that had no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node scripts/rerun-lost-job.mjs

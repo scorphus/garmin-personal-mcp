@@ -451,6 +451,43 @@ describe("strength board", () => {
     expect(await sort()).toBe("ascending");
   });
 
+  it("draws the bars of an exercise in a colour the canvas accepts, in the High contrast light theme", async () => {
+    // Lat Pulldown has no weight here: it is an exercise with reps only, so its bars are the total reps
+    const activities = data.activities.map((a: Record<string, unknown>) =>
+      Array.isArray(a.exercises)
+        ? {
+            ...a,
+            exercises: a.exercises.map((e: { exercise: string; sets: Record<string, unknown>[] }) =>
+              e.exercise === "Lat Pulldown"
+                ? { ...e, sets: e.sets.map(({ kg: _kg, ...set }) => set) }
+                : e,
+            ),
+          }
+        : a,
+    );
+    const file = pageFile({
+      data: { ...data, v: DASHBOARD_VERSION, activities },
+      settings: { theme: "hcLight" },
+    });
+    const { page, errors } = await open(browser, file, { hash: "#strengthTraining" });
+    for (const [exercise, label] of [
+      ["Barbell Back Squat", "Volume (kg)"],
+      ["Lat Pulldown", "Total reps"],
+    ]) {
+      await page.click(`[data-id=exercises] .linkish:text-is("${exercise}")`);
+      const bar = await page.evaluate(
+        (l) =>
+          Object.values(window.Chart!.instances)
+            .flatMap((c) => c.data.datasets)
+            .find((d) => d.label === l)?.backgroundColor,
+        label,
+      );
+      expect(typeof bar, `${exercise}: the bars "${label}" have a colour`).toBe("string");
+      expect(await page.evaluate((c) => CSS.supports("color", c), bar as string)).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  });
+
   it("opens an exercise with a name in another script, and keeps it in the hash", async () => {
     const renamed: Record<string, string> = { Plank: "Планка", "Lat Pulldown": "腹筋" };
     const activities = data.activities.map((a: Record<string, unknown>) =>

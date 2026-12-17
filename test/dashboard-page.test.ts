@@ -13,6 +13,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cardFile } from "./card-file";
 import {
   DashboardWriter,
   languagesOf,
@@ -21,6 +22,8 @@ import {
   needsNewCode,
   olderThan,
   pageCode,
+  pageInfo,
+  readExisting,
   withData,
   UnwritableBlockError,
   writeBlock,
@@ -2779,6 +2782,35 @@ const DATA = /* garmin-data:start */null/* garmin-data:end */;</script></html>`;
       const { w } = racingWriter(full, () => writeFileSync(file, "<p>my notes</p>"));
       await expect(w.write({})).rejects.toThrow(/not a dashboard page/);
       expect(page()).toBe("<p>my notes</p>");
+    });
+
+    it("never writes dashboard data into a year card", async () => {
+      const card = cardFile();
+      writeFileSync(file, card);
+      await expect(writer.write({})).rejects.toThrow(
+        `${file} is a year card, not a dashboard page: it is left as it is`,
+      );
+      expect(page()).toBe(card);
+      expect(existsSync(`${file}.bak`)).toBe(false);
+    });
+
+    it("gives no page info for a year card, and info for a dashboard page", () => {
+      expect(pageInfo(cardFile())).toBeUndefined();
+      expect(pageInfo("/* garmin-data:start */{}/* garmin-data:end */")).toMatchObject({
+        server: "n/a",
+      });
+    });
+
+    it.each([
+      ["an activity named card", { activities: [{ card: 1 }], notes: ["card"] }],
+      ["a null data block", null],
+      ["a data block with card deeper", { x: { card: {} } }],
+    ])("still accepts a dashboard page with %s", async (_name, block) => {
+      writeFileSync(
+        file,
+        writeBlock("/* garmin-data:start */{}/* garmin-data:end */", "data", block),
+      );
+      await expect(readExisting(file)).resolves.toContain("garmin-data");
     });
 
     it("keeps the page and the .bak when a rebuild fails on a page that changes twice", async () => {

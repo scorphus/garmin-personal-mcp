@@ -89,6 +89,7 @@ const YEAR: YearSummary = {
     name: "Long <b>run</b>",
     sport: "running",
     hours: 3.2,
+    seconds: 11_520,
     km: 30.1,
   },
   biggest: {
@@ -1251,7 +1252,7 @@ describe("Highlights of the year", () => {
       ...YEAR,
       biggestMonth: { month: "2026-01", km: null, hours: null, load: null },
       biggestWeek: { monday: "2026-01-12", km: null, hours: null, load: null },
-      longest: { date: "2026-01-18", sport: "running", hours: 3.2, km: null },
+      longest: { date: "2026-01-18", sport: "running", hours: 3.2, seconds: 11_520, km: null },
       biggest: { date: "2026-02-15", sport: "running", load: 222, estimate: false },
     });
     const shown = await kpis(page, "yearHighlights");

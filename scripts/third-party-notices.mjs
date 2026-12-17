@@ -34,23 +34,30 @@ const packages = dirs
     const repo = typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url;
     return {
       name: pkg.name,
-      version: pkg.version,
       license: pkg.license,
       repo: repo?.replace(/^git\+/, "").replace(/\.git$/, ""),
       texts: files.map((f) => readFileSync(join(dir, f), "utf8").trim()),
     };
   })
-  .toSorted((a, b) => a.name.localeCompare(b.name));
+  .toSorted((a, b) => a.name.localeCompare(b.name))
+  // two versions of a package with the same license text are one section; other texts keep one each
+  .filter((p, i, all) => all.findIndex((q) => JSON.stringify(q) === JSON.stringify(p)) === i);
 
 // code that a bundled package inlined itself keeps its notice as a /*! ... */ comment
-const inlined = [...new Set(bundle.match(/\/\*![\s\S]*?\*\//g) ?? [])].map((c) =>
-  c
-    .replace(/^\/\*!\s*|\s*\*\/$/g, "")
-    .split("\n")
-    .map((l) => l.replace(/^\s*\*\s?/, ""))
-    .join("\n")
-    .trim(),
-);
+const inlined = [
+  ...new Set(
+    (bundle.match(/\/\*![\s\S]*?\*\//g) ?? []).map((c) =>
+      c
+        .replace(/^\/\*!\s*|\s*\*\/$/g, "")
+        .split("\n")
+        .map((l) => l.replace(/^\s*\*\s?/, ""))
+        .join("\n")
+        .trim()
+        // the first line may be a name and a version: a bump must not change the file
+        .replace(/^([^\n]*?) v\d+(?:\.\d+)+[^\s]*(?=\n|$)/, "$1"),
+    ),
+  ),
+];
 
 // an inlined notice names its license only; the MIT license asks for its permission text with each copy
 const MIT = `Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -80,7 +87,7 @@ const out = [
   "",
 ];
 for (const p of packages) {
-  out.push(`## ${p.name} ${p.version}`, "", `License: ${p.license}`);
+  out.push(`## ${p.name}`, "", `License: ${p.license}`);
   if (p.repo) out.push(`Source: <${p.repo}>`);
   out.push("");
   for (const text of p.texts) out.push(fence(text), "");

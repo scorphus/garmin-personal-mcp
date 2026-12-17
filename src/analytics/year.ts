@@ -120,7 +120,12 @@ export interface YearSummary {
   } | null;
   readonly streaks: { readonly days: Streak | null; readonly weeks: Streak | null };
   readonly longest:
-    | (SessionRef & { readonly sport: string; readonly hours: number; readonly km: number | null })
+    | (SessionRef & {
+        readonly sport: string;
+        readonly hours: number;
+        readonly seconds: number;
+        readonly km: number | null;
+      })
     | null;
   readonly biggest:
     | (SessionRef & { readonly sport: string; readonly load: number; readonly estimate: boolean })
@@ -471,6 +476,7 @@ function longestOf(sessions: readonly Session[]): YearSummary["longest"] {
       ...refOf(top.item.a),
       sport: top.item.sport,
       hours: round(top.value, 1),
+      seconds: Math.round(top.value * 3600),
       km: rounded(top.item.km ?? null, 1),
     }
   );

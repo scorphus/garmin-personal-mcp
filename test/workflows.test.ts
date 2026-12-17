@@ -20,6 +20,8 @@ function job(lines: string[], name: string): string[] {
 
 const steps = (j: string[]) => j.filter((l) => /^\s+(- name:|- uses:|run:|if:|shell:)/.test(l));
 
+const exclude = (j: string[]) => j.filter((l) => /^\s+(exclude:|- \{ os:)/.test(l));
+
 const release = read("release.yml");
 const ci = read("ci.yml");
 const releaseOs = job(release, "os");
@@ -42,6 +44,14 @@ describe("release workflow", () => {
     const node = ciOs.find((l) => /^\s+node: \[/.test(l));
     expect(node).toBeDefined();
     expect(releaseOs).toContain(node);
+  });
+
+  it("leaves out only macOS with Node 22 in both os jobs, as GitHub often has no macOS runner for two", () => {
+    expect(exclude(ciOs)).toEqual([
+      "        exclude:",
+      "          - { os: macos-latest, node: 22 }",
+    ]);
+    expect(exclude(releaseOs)).toEqual(exclude(ciOs));
   });
 
   it("gives the os job no cache, read-only access, no OIDC and no environment", () => {

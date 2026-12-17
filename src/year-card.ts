@@ -58,6 +58,8 @@ export interface YearCard {
     readonly date: string;
     readonly sport: string;
     readonly hours: number;
+    /** Cards of older versions do not have it. */
+    readonly seconds?: number;
     readonly km: number | null;
   } | null;
   /** The best time of the year per distance; `beat`: the time of the year that it beat, null for the first. */
@@ -115,7 +117,13 @@ export function cardOf(y: YearSummary, today?: string): YearCard {
     consistentMonth: m ? { month: m.month, activeDays: m.activeDays, days: m.days } : null,
     streaks: { days: streak(streaks.days), weeks: streak(streaks.weeks) },
     longest: longest
-      ? { date: longest.date, sport: longest.sport, hours: longest.hours, km: longest.km }
+      ? {
+          date: longest.date,
+          sport: longest.sport,
+          hours: longest.hours,
+          seconds: longest.seconds,
+          km: longest.km,
+        }
       : null,
     bests: DISTANCES.flatMap((distance) => {
       const best = y.records[distance]?.at(-1);

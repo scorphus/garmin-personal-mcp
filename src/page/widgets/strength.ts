@@ -5,6 +5,7 @@ import type { Ctx } from "../registry";
 import type { ExerciseStats, MuscleGroup, StrengthSet } from "../../analytics/strength";
 import { oneSession } from "./types";
 import {
+  alpha,
   heatGrid,
   type HeatRow,
   kpi,
@@ -537,7 +538,7 @@ function detail(ctx: Ctx, s: ExerciseStats): HTMLElement {
               type: "bar" as const,
               label: t("ex.volume", { unit: fmt.unit.mass }),
               data: s.sessions.map((x) => fmt.to.mass(x.volume)),
-              backgroundColor: `${ctx.color("muted")}55`,
+              backgroundColor: alpha(ctx.color("muted"), 1 / 3),
               yAxisID: "y1",
             },
           ]
@@ -552,7 +553,7 @@ function detail(ctx: Ctx, s: ExerciseStats): HTMLElement {
                 type: "bar" as const,
                 label: t("ex.totalReps"),
                 data: s.sessions.map((x) => x.reps),
-                backgroundColor: `${ctx.color("muted")}55`,
+                backgroundColor: alpha(ctx.color("muted"), 1 / 3),
                 yAxisID: "y1",
               },
             ]

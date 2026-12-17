@@ -71,12 +71,18 @@ export function renderVolume(el: HTMLElement, ctx: Ctx, only?: string[]): void {
     t("m.label"),
   );
   const [, unit, value] = metrics[metric];
-  const total = calc.weeklyKnown(ctx.activities, ctx.weeks, value);
   append(el, bar);
   if (ctx.activities.length === 0) {
     ctx.empty(el);
     return;
   }
+  // the average of the first weeks needs the weeks before the window; the page has none before prevStart
+  const floor = ctx.data.prevStart ?? ctx.data.start;
+  const before = [21, 14, 7].map((n) => addDays(ctx.weeks[0]!, -n)).filter((w) => w >= floor);
+  const rolled = calc.rolling(
+    calc.weeklyKnown(ctx.ofType(everyActivity(ctx)), [...before, ...ctx.weeks], value),
+    4,
+  );
   ctx.chart(el, {
     type: "bar",
     data: {
@@ -86,7 +92,7 @@ export function renderVolume(el: HTMLElement, ctx: Ctx, only?: string[]): void {
         {
           type: "line",
           label: t("vol.avg"),
-          data: calc.rolling(total, 4),
+          data: rolled.slice(before.length),
           borderColor: ctx.color("text"),
           borderDash: [4, 3],
           pointRadius: 2,

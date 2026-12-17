@@ -48,12 +48,17 @@ its template, and the assistant writes only the coach notes. The page is the sam
 
 The server writes `garmin-dashboard.html` in the data folder. The assistant gives you the path and
 the command to open the file. An existing page stays as `garmin-dashboard.html.bak`. A new page
-keeps the languages that you added, but not a languages block that it cannot read or write back. The `.bak` keeps the page from before the build, also when the
+keeps the languages and the custom widgets of the old page, but not a block that it cannot read or write back. The `.bak` keeps the page from before the build, also when the
 assistant then writes the coach notes or your title. To write the page in a different place, ask
 your assistant for a path. A relative path is in the data folder. Before the server makes a new
-page outside the data folder, your client can ask you to confirm the path in a form. An update of a
-page that exists never asks. Claude Code and the MCP Inspector show this form. A client without the
-form writes the page at once.
+page outside the data folder, your client can ask you to confirm the path in a form. It can also ask
+before the server saves a page that the assistant designed (`freeform`), also in place of a page that
+exists, because the server does not check its code. A no writes nothing. A later update of the data
+or the notes never asks. Claude Code and the MCP Inspector show this form. A client without the form
+writes the page at once.
+
+On Windows, the path cannot be on another computer, such as `\\server\share\coach.html`, unless the
+data folder is there. Use a mapped drive letter, for example `Z:\coach.html`.
 
 A page from the template works offline. It has Chart.js inside, and its own code sends no
 requests. Its footer tells the date and

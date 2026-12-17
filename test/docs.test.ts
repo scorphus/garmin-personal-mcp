@@ -167,7 +167,27 @@ describe("guide", () => {
         "when no day before today is missing. " +
         "Claude Code shows this form (tested with 2.1.331). The MCP Inspector shows the forms of other tools " +
         "(tested with 2.16.0). The form of this tool in the MCP Inspector: not tested. Claude Desktop shows no " +
-        "form (tested with 6.6395.1). ",
+        "form (tested with 6.6395.1). " +
+        "## Missing HRV and resting HR The review never fetches HRV or resting HR. " +
+        "It shows what the cache has, and `coverage.hrv` and `coverage.rhr` in the answer give the days. " +
+        "A dashboard of 12 weeks has the HRV of 12 weeks, and the resting HR of 14 days only. " +
+        'So most months of the year can show "n/a". ' +
+        'To add them, ask the assistant in your own words, for example: "get the dashboard data for 52 weeks with the recovery history, then review my year again". ' +
+        "The tool `getDashboardData` with `weeks` 52 adds the HRV of the last 52 weeks. " +
+        "The resting HR of more than 14 days needs `recoveryHistory` too. " +
+        "The first day that 52 weeks reach is the Monday 52 weeks before today: on 17 December 2026 it is 15 December 2025. " +
+        "The answer of the prompt names this day, and offers the fetch only for a month that ends on or after it. " +
+        "What the cache keeps: the HRV stays. " +
+        "An update deletes the resting HR that is older than about 53 weeks, and an update of 12 weeks adds the last 14 days only. " +
+        "So a month can have an HRV and no resting HR, also when `coverage.rhr` starts early. " +
+        "After 52 weeks on 31 December 2026 and 12 weeks on 10 March 2027, the HRV of January 2026 is there and the resting HR is not. " +
+        "You do not have to change the dashboard page. " +
+        "The limits: - Nothing reaches before that first day. " +
+        "In January, 52 weeks still cover most of the year before. " +
+        "For an earlier year, there is no way. " +
+        '- A watch that does not record HRV has none to add: a month can stay "n/a". ' +
+        "- It can need many requests to Garmin, and .FIT files. " +
+        "The [page settings](dashboard.md#page-settings) have the numbers, near `recoveryHistory`. ",
     );
     expect(flat("guide/tools.md")).toContain(
       "| `getYearReview` | `/activitylist-service/activities/search/activities`, only after a yes | " +
@@ -359,7 +379,7 @@ describe("guide", () => {
       "sessions, km, hours, load }], biggestMonth { month, km, hours, load }, biggestWeek { monday, km, " +
       "hours, load }, bestBlock { from, to, value, sessions }, mostConsistentMonth { month, activeDays, " +
       "days (that the cache holds), sharePct }, streaks { days, weeks } (each { from, to, length }), " +
-      "longest { date, id, name, sport, hours, km }, biggest { date, id, name, sport, load, estimate }, " +
+      "longest { date, id, name, sport, hours, seconds, km }, biggest { date, id, name, sport, load, estimate }, " +
       'records (by distance, such as "5k": [{ date, id, name, time, previous }], oldest first), rhythm ' +
       "{ weekdays (7 counts, Monday first), topWeekday (0 is Monday), timeOfDay { night, morning, " +
       "afternoon, evening }, topTimeOfDay }, hrv: [{ month, mean, nights }], rhr: [{ month, mean, days " +
@@ -490,9 +510,7 @@ describe("guide", () => {
         "longest and the biggest session, the new bests of each running distance, the weekdays and the time " +
         "of day, and the HRV and the resting HR of each month. When days are missing, the answer names the " +
         'days that the recap covers, and the other days are "n/a". It says why nothing was fetched, and it ' +
-        "offers no other fetch. When `unlikelyTimes` is above 0, it says how many sessions the recap leaves " +
-        "out because no one did them: a run slower than 20:00/km, or over 12 h at under 1 km/h, unless " +
-        "Garmin gives a load for its moving time (strength and racket sports count their total time). " +
+        "offers no other fetch. For a month without HRV or resting HR, it says that the review does not fetch it, and when 52 weeks of dashboard data reach the month, how to ask for them, as in [Missing HRV and resting HR](#missing-hrv-and-resting-hr). When `unlikelyTimes` is above 0, it says how many sessions the recap leaves out because no one did them: a run slower than 20:00/km, or over 12 h at under 1 km/h, unless Garmin gives a load for its moving time (strength and racket sports count their total time). " +
         "The dashboard leaves out the same sessions. " +
         "The argument `year` is optional: the calendar year, 2000 to this year. The default is this year, and " +
         "until 14 January the year before. A value under 2000 gives 2000, a value over this year gives this " +
@@ -695,6 +713,19 @@ describe("guide/custom-widgets.md", () => {
 });
 
 describe("SECURITY.md", () => {
+  it("says which personal details the tools leave out, and which code the server asks about", () => {
+    const security = flat("SECURITY.md");
+    for (const sentence of [
+      "tool results leave out your Garmin user id, name, user name, email address, birth date and profile image, and the ids of your devices and daily records.",
+      "It never takes the widgets of a page into the library by itself, because the page can come from another person.",
+      "The server asks you before it saves such a page, also in place of a page that exists. A yes is for that exact code only.",
+      "A client that cannot show a form gets no question, and the server then saves the widget or the page at once.",
+      "a dashboard path on another computer (`\\\\server\\share`) is refused before the server opens it",
+      "The server starts `icacls` and `schtasks` from the `System32` folder.",
+    ])
+      expect(security).toContain(sentence);
+  });
+
   it("says in SECURITY.md that the server creates its data files private", () => {
     const security = flat("SECURITY.md");
     for (const sentence of [

@@ -229,7 +229,9 @@ The page groups and calculates everything in the browser. Then:
 
 1. Call `writeDashboard` with `weeks` = {{weeks}}, `page` = the page code and the `settings` (Page
    settings). The server puts the data into the page and writes it (an existing page stays as a
-   `.bak` file). The reply has the path of the page and a digest of the data.
+   `.bak` file). The reply has the path of the page and a digest of the data. My client can ask me to
+   confirm the page code first. When the reply has `declined`, I said no and nothing was written:
+   stop here, do not call `writeDashboard` again, and ask me what to change.
 2. Write the coach notes from the digest (see Coach notes below), and call `writeDashboard` again
    with the same `weeks` and the `notes`, without `page`. Updates later replace only the data, so the
    page code stays as you wrote it.

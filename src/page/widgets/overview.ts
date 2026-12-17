@@ -87,6 +87,10 @@ register({
               " ",
               t("kpi.vsBaseline", { v: fmt.num(hrvBase) }),
             ),
+          // a row of an older night: say so, as the readiness widget does
+          hrvNow !== undefined &&
+            hrv?.date !== end &&
+            t("ready.from", { day: fmt.day(String(hrv?.date)) }),
         ),
       ),
     );

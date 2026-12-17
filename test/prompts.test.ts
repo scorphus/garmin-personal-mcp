@@ -2037,6 +2037,13 @@ const setToday = (today: string) => {
   vi.setSystemTime(new Date(y, m - 1, d, 12));
 };
 
+/** The HRV and resting HR part of the answer. */
+const hrvPart = async () => {
+  const text = await yearText();
+  const from = text.indexOf("- **HRV and resting HR**");
+  return text.slice(from, text.indexOf("\nEvery number"));
+};
+
 describe("year-review", () => {
   it("lists the optional year and path and names what the year review gives", async () => {
     const { prompts } = await client.listPrompts();
@@ -2078,7 +2085,7 @@ describe("year-review", () => {
         "- **Sessions**: `longest` (`hours` and `km`) and `biggest` (`load`), each with its `date`, its `sport`, and its `name` when it has one. When `estimate` is true, say that this load is an estimate from heart rate.",
         '- **Records**: from `records`, for each distance the runs that set a new best, in the given order: `date`, `time`, and the time that it beat (`previous`). A null `previous` is "first of the year". Say that these are the bests of the year in the cache, not all-time records. When `settings.sports` is a list without "running", leave this part out. Else an empty `records` is "n/a (no best effort)".',
         "- **Rhythm**: from `rhythm`: the sessions of each weekday (`weekdays`, Monday first) and the top one (`topWeekday`, where 0 is Monday), and the sessions of each part of the day (`timeOfDay`: night 22:00-4:59, morning 5:00-11:59, afternoon 12:00-17:59, evening 18:00-21:59) and the top one (`topTimeOfDay`).",
-        '- **HRV and resting HR**: one table by month: the `mean` of `hrv` in ms with its `nights`, and the `mean` of `rhr` in bpm with its `days`. A null `mean` is "n/a (N nights; a mean needs 7)" or "n/a (N days; a mean needs 7)": give the number. A month without a row is "n/a". When `settings.exclude` has "recovery", leave this part out. Else a missing `hrv` or `rhr` is "n/a (not in the cache)".',
+        '- **HRV and resting HR**: one table by month: the `mean` of `hrv` in ms with its `nights`, and the `mean` of `rhr` in bpm with its `days`. A null `mean` is "n/a (N nights; a mean needs 7)" or "n/a (N days; a mean needs 7)": give the number. A month without a row is "n/a". When `settings.exclude` has "recovery", leave this part out. Else a missing `hrv` or `rhr` is "n/a (not in the cache)". When a month before the month of today has no row for `hrv` or `rhr`, add one line: the review does not fetch it, and the cache has no value for it. When one of these months ends on or after 2025-10-27, offer also: I can ask for the dashboard data of 52 weeks with `recoveryHistory`, then for this review again. That reaches back to 2025-10-27, adds only what the watch records, and can need many Garmin requests. If I did this already, Garmin has no more. Do not call it now. For a month that ends before 2025-10-27, offer no way.',
         'Every number comes from the tool result: do not compute one. **Never invent or estimate a missing value**: a null or missing value shows as "n/a", never as 0. Do not mention the data or the sports that the `settings` of the reply exclude, also when this chat holds them, and also where a rule above names a missing value. Do not create or change a dashboard. ',
       ].join("\n"),
     );
@@ -2178,8 +2185,72 @@ describe("year-review", () => {
     const text = await yearText();
     for (const tool of ["getDashboardData", "writeDashboard", "garminGet", "listActivities"])
       expect(text).not.toContain(tool);
-    expect(text).not.toMatch(/\b\d+[- ]weeks?\b(?! in a row)/);
+    expect(text).not.toMatch(/\b(?!52 weeks)\d+[- ]weeks?\b(?! in a row)/);
     expect(text).toContain("Do not create or change a dashboard.");
+  });
+
+  describe("the hint for a missing HRV and resting HR", () => {
+    it("keeps each rule that was there", async () => {
+      const part = await hrvPart();
+      expect(part).toContain('A month without a row is "n/a".');
+      expect(part).toContain('When `settings.exclude` has "recovery", leave this part out.');
+      expect(part).toContain('Else a missing `hrv` or `rhr` is "n/a (not in the cache)".');
+    });
+
+    it("always says that the review does not fetch a missing month, and that the cache has none", async () => {
+      expect(await hrvPart()).toContain(
+        "When a month before the month of today has no row for `hrv` or `rhr`, add one line: the review does not fetch it, and the cache has no value for it.",
+      );
+    });
+
+    it("does not read the coverage, which can be null or early while months are missing", async () => {
+      expect(await hrvPart()).not.toMatch(/coverage\.(hrv|rhr)/);
+    });
+
+    it.each([
+      ["2026-10-28", "2025-10-27"],
+      ["2026-12-17", "2025-12-15"],
+      ["2027-01-12", "2026-01-12"],
+      ["2026-06-10", "2025-06-09"],
+    ])("on %s the first day that 52 weeks reach is %s", async (today, reach) => {
+      setToday(today);
+      const part = await hrvPart();
+      expect(part).toContain(`When one of these months ends on or after ${reach}, offer also:`);
+      expect(part).toContain(`That reaches back to ${reach},`);
+      expect(part).toContain(`For a month that ends before ${reach}, offer no way.`);
+    });
+
+    it("gives the reach for the review of the year before, in December and in January", async () => {
+      // 2025: January to November end before 2025-12-15; only December is in reach
+      setToday("2026-12-17");
+      expect(await yearText({ year: "2025" })).toContain("on or after 2025-12-15");
+      // 2026 in January: the months of 2026 are in reach from 2026-01-12
+      setToday("2027-01-12");
+      expect(await yearText({ year: "2026" })).toContain("on or after 2026-01-12");
+    });
+
+    it("promises no value, and says that Garmin has no more after a first try", async () => {
+      const part = await hrvPart();
+      expect(part).toContain(
+        "adds only what the watch records, and can need many Garmin requests.",
+      );
+      expect(part).toContain("If I did this already, Garmin has no more.");
+      expect(part).toContain(
+        "I can ask for the dashboard data of 52 weeks with `recoveryHistory`, then for this review again.",
+      );
+    });
+
+    it("does not call a tool, and the rule of the other tools stays", async () => {
+      const text = await yearText();
+      expect(text).toContain("Do not call it now.");
+      expect(text).toContain("Call no other tool, also not for a missing day.");
+      expect(text).not.toContain("getDashboardData");
+      expect(text).toContain("Do not create or change a dashboard.");
+    });
+
+    it("stays short: the bullet has at most 1500 characters", async () => {
+      expect((await hrvPart()).length).toBeLessThanOrEqual(1500);
+    });
   });
 
   it("fills every marker and keeps each template line at 100 characters or fewer", async () => {

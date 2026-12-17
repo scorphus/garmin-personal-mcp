@@ -64,7 +64,8 @@ register({
             },
             {
               label: t("hrv.avg"),
-              data: calc.rolling(hrv, 7),
+              // roll over every night, then cut: the first points need the nights before the 14 shown
+              data: calc.rolling(series(ctx.data.hrv, "hrv"), 7).slice(-14),
               borderColor: ctx.color("text"),
               borderDash: [4, 3],
               pointRadius: 0,

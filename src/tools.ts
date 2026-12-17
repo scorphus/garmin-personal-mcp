@@ -501,21 +501,32 @@ function putLocalTime(from: Json, to: Json, name: string, as: string): void {
 /** The `id` of a daily record (a night of sleep): a Garmin key that helps no answer. */
 const isRecordId = (key: string) => key === "id";
 
+/** The details of a person that Garmin gives in a profile: an object that has one is a profile. */
+const PROFILE_KEYS =
+  /^(garminGUID|userName|fullName|firstName|lastName|emailAddress|birthDate|profileImage\w*)$/i;
+
 /** Ids of the user, their devices and daily records, at any depth: they help no answer and identify the user. */
 const PRIVATE_KEYS =
-  /^(userProfile(Pk|Id)|userId|profileId|owner\w*|userInfoDto|displayName|fullName|deviceId|userDailySummaryId|uuid|samplePk)$/i;
+  /^(userProfile(Pk|Id)|userId|profileId|owner\w*|userInfoDto|displayName|deviceId|userDailySummaryId|uuid|samplePk)$/i;
 
-/** A tool result: the JSON without PRIVATE_KEYS and without the keys `drop` names. */
+/** Whether `key` of `holder` is private. `id` and `location` are so only in a profile: elsewhere they can be an activity or a place. */
+const isPrivate = (holder: object, key: string) =>
+  PRIVATE_KEYS.test(key) ||
+  PROFILE_KEYS.test(key) ||
+  (/^(id|location)$/i.test(key) && Object.keys(holder).some((k) => PROFILE_KEYS.test(k)));
+
+/** A tool result: the JSON without private keys and without the keys `drop` names. */
 function toJson(value: unknown, drop?: (key: string, v: unknown) => boolean): string {
-  const dropped = (k: string, v: unknown) => PRIVATE_KEYS.test(k) || drop?.(k, v) === true;
+  const dropped = (holder: object, k: string, v: unknown) =>
+    isPrivate(holder, k) || drop?.(k, v) === true;
   // an object of dropped keys only (activityUUID: { uuid }), at any depth, goes too; not an empty {} itself
   const emptied = (v: unknown): boolean =>
     isObject(v) &&
     Object.keys(v).length > 0 &&
-    Object.entries(v).every(([k, x]) => dropped(k, x) || emptied(x));
+    Object.entries(v).every(([k, x]) => dropped(v, k, x) || emptied(x));
   // the root always stays, so the answer is JSON; an item of ids only leaves its array (a null would count as an entry)
-  return JSON.stringify(value, (k, v: unknown) => {
-    if (k !== "" && (dropped(k, v) || emptied(v))) return undefined;
+  return JSON.stringify(value, function (this: object, k: string, v: unknown) {
+    if (k !== "" && (dropped(this, k, v) || emptied(v))) return undefined;
     return Array.isArray(v) ? v.filter((x) => !emptied(x)) : v;
   });
 }

@@ -39,6 +39,7 @@ import {
   type Key,
   LANGUAGE_NAMES,
   pickLang,
+  savedLanguage,
   type T,
   translator,
   languageName,
@@ -186,7 +187,7 @@ export function start(): void {
   // without a choice, the page opens in the language of the Garmin profile when it has it
   const own = G.data?.locale ?? "";
   setLanguage(
-    store.get("garmin-lang") ??
+    savedLanguage(store.get("garmin-lang")) ??
       S.language ??
       [own, own.slice(0, 2)].find((code) => Object.hasOwn(LANGUAGE_NAMES, code)) ??
       "auto",

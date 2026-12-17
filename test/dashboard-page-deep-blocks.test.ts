@@ -88,7 +88,6 @@ const upgrade: Call = {
 };
 const update: Call = { name: "a data update", run: () => writer.write({}) };
 const view: Call = { name: "the chat view", run: () => writer.view({}) };
-const read: Call = { name: "an edit that only reads", run: () => writer.edit({}) };
 const place: Call = {
   name: "an edit that places a widget",
   run: () => writer.edit({ place: [{ board: "all", widget: "calendar" }] }),
@@ -103,7 +102,7 @@ const cases: { block: DeepBlock; otherLibrary: boolean; calls: Call[] }[] = [
   {
     block: "widgets",
     otherLibrary: false,
-    calls: [settings, upgrade, update, view, read, place, language],
+    calls: [settings, upgrade, update, view, place, language],
   },
   { block: "widgets", otherLibrary: true, calls: [settings, upgrade, update, view, place] },
   { block: "i18n", otherLibrary: false, calls: [settings, upgrade, view, language] },
@@ -131,16 +130,18 @@ describe("a page block too deep to write back", () => {
     }
   }
 
-  it.each(["layout", "widgets", "i18n"] as const)(
-    "lets a new layout replace a page with a deep %s block",
-    async (block) => {
-      await pageWith(block);
-      expect((await writer.write({ layout: "preset" })).page).toBe("replaced");
-      expect(readBlock(page(), "i18n")).toEqual({});
-      expect(readBlock(page(), "widgets")).toEqual([]);
-      expect(existsSync(library())).toBe(false);
-    },
-  );
+  it.each([
+    ["layout", []],
+    // the part of the widget that the server knows can be written
+    ["widgets", [{ id: "mine", title: "T", code: "return 1", span: 1 }]],
+    ["i18n", []],
+  ] as const)("lets a new layout replace a page with a deep %s block", async (block, widgets) => {
+    await pageWith(block);
+    expect((await writer.write({ layout: "preset" })).page).toBe("replaced");
+    expect(readBlock(page(), "i18n")).toEqual({});
+    expect(readBlock(page(), "widgets")).toEqual(widgets);
+    expect(existsSync(library())).toBe(false);
+  });
 });
 
 describe("a page block too deep to write back: what still works", () => {
@@ -153,7 +154,7 @@ describe("a page block too deep to write back: what still works", () => {
     },
   );
 
-  it.each(["layout", "i18n"] as const)(
+  it.each(["layout", "widgets", "i18n"] as const)(
     "an edit that only reads works with a deep %s block",
     async (block) => {
       await pageWith(block);
@@ -194,11 +195,12 @@ describe("a page block too deep to write back: what still works", () => {
     },
   );
 
-  it("a new layout keeps the library and leaves out a deep custom widget", async () => {
+  it("a new layout keeps the library, and a deep custom widget without its deep part", async () => {
     await pageWith("widgets", true);
     const before = readFileSync(library(), "utf8");
     expect((await writer.write({ layout: "preset" })).page).toBe("replaced");
     expect(readBlock(page(), "widgets")).toEqual([
+      { id: "mine", title: "T", code: "return 1", span: 1 },
       { id: "other", title: "O", code: "return 2", span: 1 },
     ]);
     expect(readFileSync(library(), "utf8")).toBe(before);
@@ -209,5 +211,22 @@ describe("a page block too deep to write back: what still works", () => {
     setBlock("refresh", `{"x":${DEEP}}`);
     expect((await writer.write({ settings: { title: "Mine" } })).page).toBe("replaced");
     expect(readBlock(page(), "refresh")).toBeNull();
+  });
+});
+
+describe("a page that is older than the widget library", () => {
+  it("keeps its custom widgets through new settings, an update and an upgrade, and makes no library", async () => {
+    const old = [{ id: "mine", title: "Mine", code: "return 1" }];
+    await writer.write({});
+    setBlock("widgets", JSON.stringify(old));
+    for (const [call, kind] of [
+      [settings, "replaced"],
+      [update, "updated"],
+      [upgrade, "upgraded"],
+    ] as const) {
+      expect(await call.run()).toMatchObject({ page: kind });
+      expect(readBlock(page(), "widgets")).toEqual(old);
+    }
+    expect(existsSync(library())).toBe(false);
   });
 });

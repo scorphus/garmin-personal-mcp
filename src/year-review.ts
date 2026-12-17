@@ -80,6 +80,8 @@ export function registerYearReview(
         "With `lastDayOpen` true, the last cached day, `year.coverage.activities.to`, can lack",
         "sessions that came after that day's update: say so. When `fill.asked` is notNeeded and the year",
         "is the year of today, say also that a dashboard update adds them.",
+        "HRV and resting HR are only what the cache has: `year.coverage.hrv` and `year.coverage.rhr` say",
+        "which days. `getDashboardData` with `weeks` 52 and `recoveryHistory` adds those of the last 52 weeks: say it only as an offer, and call it only when the user asks.",
         "null is n/a, never 0.",
       ].join("\n"),
       inputSchema: z.object({

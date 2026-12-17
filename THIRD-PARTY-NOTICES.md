@@ -3,7 +3,7 @@
 `dist/index.js` and `dist/dashboard.html` include the packages below. Each package keeps its own license.
 The build writes this file (`scripts/third-party-notices.mjs`). Do not edit it by hand.
 
-## @garmin/fitsdk 21.223.0
+## @garmin/fitsdk
 
 License: SEE LICENSE IN LICENSE.txt
 Source: <https://github.com/garmin/fit-javascript-sdk>
@@ -350,7 +350,7 @@ other remedies that may be available at law, in equity or otherwise.
 Last updated: October 12, 2022
 ```
 
-## @kurkle/color 0.6.6
+## @kurkle/color
 
 License: MIT
 Source: <https://github.com/kurkle/color>
@@ -367,7 +367,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## @modelcontextprotocol/server 2.5.0
+## @modelcontextprotocol/server
 
 License: Apache-2.0
 Source: <https://github.com/modelcontextprotocol/typescript-sdk>
@@ -591,7 +591,7 @@ CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 ```
 
-## @opentelemetry/api 1.9.1
+## @opentelemetry/api
 
 License: Apache-2.0
 Source: <open-telemetry/opentelemetry-js>
@@ -800,7 +800,7 @@ Apache License
    limitations under the License.
 ```
 
-## chart.js 4.6.3
+## chart.js
 
 License: MIT
 Source: <https://github.com/chartjs/Chart.js>
@@ -817,7 +817,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## fflate 0.8.4
+## fflate
 
 License: MIT
 Source: <https://github.com/101arrowz/fflate>
@@ -846,7 +846,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## mediabunny 1.66.7
+## mediabunny
 
 License: MPL-2.0
 Source: <https://github.com/Vanilagy/mediabunny>
@@ -1227,7 +1227,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-## zod 4.6.7
+## zod
 
 License: MIT
 Source: <https://github.com/colinhacks/zod>
@@ -1283,14 +1283,14 @@ SOFTWARE.
 ```
 
 ```text
-@kurkle/color v0.6.6
+@kurkle/color
 https://github.com/kurkle/color#readme
 (c) 2026 Jukka Kurkela
 Released under the MIT License
 ```
 
 ```text
-Chart.js v4.6.3
+Chart.js
 https://www.chartjs.org
 (c) 2026 Chart.js Contributors
 Released under the MIT License

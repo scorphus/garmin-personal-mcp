@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cardFile } from "./card-file";
 import { version } from "../package.json";
 import {
   cli,
@@ -819,11 +820,12 @@ describe("cli", () => {
       put("text.html", '/* garmin-data:start */"a"/* garmin-data:end */');
       put("bad.html", "/* garmin-data:start */{/* garmin-data:end */");
       put("foreign.html", "<p>hello</p>");
+      put("garmin-year-2025.html", cardFile());
       mkdirSync(join(dir, "folder.html"));
       const pages = [join(dir, "a.html"), elsewhere, join(dir, "gone.html")];
       expect(text({ ...on, pages })).toContain(
         [
-          "  pages:                12",
+          "  pages:                13",
           "    - a.html: updated 2026-11-23 11:05, by 0.14.0, scheduled",
           "    - b.html: updated n/a, by n/a",
           "    - bad.html: not a dashboard page",
@@ -832,6 +834,7 @@ describe("cli", () => {
           "    - e.html: updated n/a, by n/a",
           "    - folder.html: not a dashboard page",
           "    - foreign.html: not a dashboard page",
+          "    - garmin-year-2025.html: year card",
           "    - null.html: not a dashboard page",
           "    - text.html: not a dashboard page",
           `    - ${elsewhere}: updated 2026-11-23 09:05, by 0.14.0, scheduled`,

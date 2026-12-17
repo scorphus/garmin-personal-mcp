@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { completable, type McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { addDays, FIRST_YEAR, localToday, reviewYear } from "./dates";
+import { dashboardStart, weeksCovered } from "./dashboard";
 import { hms, swimPaceText } from "./fit";
 import { type Activity, groupOf, mondayOf } from "./analytics/calc";
 import { BUILT_IN } from "./page/i18n/built-in";
@@ -449,6 +450,7 @@ export function registerPrompts(server: McpServer, cache: () => Promise<unknown>
           today,
           year: String(year),
           path: pathPart(page),
+          reach: dashboardStart(today, weeksCovered(52)),
         }),
       );
     },

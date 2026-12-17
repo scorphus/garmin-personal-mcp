@@ -106,8 +106,8 @@ Schedule:               Automatic refresh "0 7 * * 1" with launchd
   days that the cache has.
 - `pages` are the `.html` files in the data folder, and the scheduled pages that are in another
   folder. Each line has the time of the last update and the version of the server that made it. A
-  scheduled page that is gone shows as `missing`. A file that is not a page of the server shows as
-  `not a dashboard page`.
+  scheduled page that is gone shows as `missing`. A year card shows as `year card`. A file that is
+  not a page of the server shows as `not a dashboard page`.
   [The data folder](tools.md#the-data-folder) tells what each file has.
 - `last run` is the last automatic update. A run with gaps in the data of Garmin is a success: the
   lines below it give the gaps. `last success` appears only after a run that failed.

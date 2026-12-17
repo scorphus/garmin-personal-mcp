@@ -9,6 +9,7 @@ import {
   LANGUAGE_NAMES,
   languageName,
   pickLang,
+  savedLanguage,
   translator,
   widgetText,
 } from "../../src/page/i18n";
@@ -147,6 +148,32 @@ describe("sport names", () => {
     expect(typeName(translator("it"), "alpineSkiing")).toBe("Sci alpino");
     expect(typeName(translator("en"), "hiit")).toBe("HIIT");
     expect(typeName(translator("en"), "newSport")).toBe("newSport");
+  });
+});
+
+describe("savedLanguage", () => {
+  // the storage is shared by every page and can be edited: only a language of this page's menu counts
+  it.each([
+    ["it", "it"],
+    ["en", "en"],
+    ["auto", "auto"],
+    ["xx", undefined],
+    ["constructor", undefined],
+    ["__proto__", undefined],
+    ["", undefined],
+    [null, undefined],
+  ])("%j gives %j", (saved, expected) => {
+    expect(savedLanguage(saved)).toBe(expected);
+  });
+
+  it("drops a language that the page took out of its menu", () => {
+    const name = LANGUAGE_NAMES.en;
+    delete LANGUAGE_NAMES.en;
+    try {
+      expect(savedLanguage("en")).toBeUndefined();
+    } finally {
+      LANGUAGE_NAMES.en = name!;
+    }
   });
 });
 

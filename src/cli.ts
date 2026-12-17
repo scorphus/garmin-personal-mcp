@@ -9,7 +9,7 @@ import { version } from "../package.json";
 import { GarminApiClient, KEY_PAGE_URL, KeyRefusedError } from "./api-client";
 import { type Config, loadConfig } from "./config";
 import { isCache } from "./dashboard";
-import { type DashboardWriter, isDay, pageInfo } from "./dashboard-page";
+import { type DashboardWriter, isDay, isYearCard, pageInfo } from "./dashboard-page";
 import { FIRST_YEAR, localToday } from "./dates";
 import { otherUsersHaveAccess, shellArg } from "./key-file";
 import { LOG_DIR } from "./log";
@@ -409,6 +409,7 @@ function pageLines(dataDir: string, scheduled: string[]): string[] {
   const line = (label: string, path: string) => {
     const end = planned.has(path) ? ", scheduled" : "";
     if (!existsSync(path)) return `    - ${label}: missing${end}`;
+    if (isYearCard(textOf(path) ?? "")) return `    - ${label}: year card${end}`;
     const page = pageAt(path);
     if (!page) return `    - ${label}: not a dashboard page${end}`;
     return `    - ${label}: updated ${localTime(page.updated)}, by ${page.server}${end}`;

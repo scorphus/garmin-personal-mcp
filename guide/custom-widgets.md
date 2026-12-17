@@ -49,9 +49,11 @@ does not send it anywhere.
 - Each page gets every widget of the library: a new page, a page that you make again from the
   template, and each update. A widget that is not on a board is in **Add widget**.
 - When you change a widget, each page gets the new version at its next update.
-- A widget removed from one page (`removeWidgets`) stays in the library. A forgotten widget
-  (`forgetWidgets`) leaves the library and this page; other pages keep their copy until you remove
-  it there.
+- A widget of the library removed from one page (`removeWidgets`) stays in the library. A forgotten
+  widget (`forgetWidgets`) leaves the library and this page; other pages keep their copy until you
+  remove it there.
+- A widget that only the page has (not in the library) loses its code when you remove it from the
+  page or change its code, and your client can ask you first.
 - Before new or changed widget code goes into the library, your client can ask you to confirm in a
   form. The form shows the code. When you decline, the server saves nothing. The same clients show
   this form, and a client without the form saves the code at once.
@@ -64,8 +66,11 @@ does not send it anywhere.
   and the problem. Give the widget another id with `editDashboard`, or remove it with
   `forgetWidgets`.
 
-Widgets that you made before the library existed join it at the first update. When a page has a
-widget that is not in the library, the page keeps it.
+A page can have a widget that is not in the library, for example a page from before the library
+existed or a page from another person. The page keeps the widget through each update and each new
+layout, but other pages do not get it. To use it in every page, ask your assistant to save it in the
+library, for example "Save the longest-ride widget of this page in my library". Your client can show
+you the code in a form first.
 
 ## When a widget fails
 
@@ -86,7 +91,8 @@ page: a shared page carries your whole widget library.
 
 Text in your Garmin data, such as the name of an activity or a workout, can try to steer the
 assistant. So the server asks you before it saves new widget code, in clients that show the form.
-Say yes only to a widget that you asked for.
+Say yes only to a widget that you asked for. The server never takes a widget from a page into your
+library without this question, because the page can come from another person.
 
 ## The widget API
 
@@ -98,7 +104,7 @@ A custom widget is the body of a JavaScript function (el, ctx). Draw into el. Th
 
 ctx gives:
 - ctx.data: the getDashboardData result (activities, previousActivities, hrv, recovery, zones, fitnessAge, sync, units) and notes (plain text). The data is always metric (km, m, kg, seconds per km); units is the measurement system of the Garmin profile (metric, statute_us or statute_uk).
-- ctx.data.year: the recap of the calendar year, the year object of the getYearReview answer. It is there only on a page with the setting yearReview. A null value is n/a. Fields: v (the version of this shape), year, from, to, coverage { activities: { from, to }, missing: [{ from, to }], complete, hrv, rhr }, measure ("load" or "hours": what biggestMonth, biggestWeek and bestBlock compare), totals { activities, activeDays, km, hours, ascentM, calories, load, estimatedLoads, unlikelyTimes }, sports: [{ sport, sessions, km, hours, load }], topSport, months: [{ month ("yyyy-MM"), covered ("all", "part" or "none"), days (that the cache holds), activeDays, sessions, km, hours, load }], biggestMonth { month, km, hours, load }, biggestWeek { monday, km, hours, load }, bestBlock { from, to, value, sessions }, mostConsistentMonth { month, activeDays, days (that the cache holds), sharePct }, streaks { days, weeks } (each { from, to, length }), longest { date, id, name, sport, hours, km }, biggest { date, id, name, sport, load, estimate }, records (by distance, such as "5k": [{ date, id, name, time, previous }], oldest first), rhythm { weekdays (7 counts, Monday first), topWeekday (0 is Monday), timeOfDay { night, morning, afternoon, evening }, topTimeOfDay }, hrv: [{ month, mean, nights }], rhr: [{ month, mean, days }]. hrv, rhr, id and name can be absent.
+- ctx.data.year: the recap of the calendar year, the year object of the getYearReview answer. It is there only on a page with the setting yearReview. A null value is n/a. Fields: v (the version of this shape), year, from, to, coverage { activities: { from, to }, missing: [{ from, to }], complete, hrv, rhr }, measure ("load" or "hours": what biggestMonth, biggestWeek and bestBlock compare), totals { activities, activeDays, km, hours, ascentM, calories, load, estimatedLoads, unlikelyTimes }, sports: [{ sport, sessions, km, hours, load }], topSport, months: [{ month ("yyyy-MM"), covered ("all", "part" or "none"), days (that the cache holds), activeDays, sessions, km, hours, load }], biggestMonth { month, km, hours, load }, biggestWeek { monday, km, hours, load }, bestBlock { from, to, value, sessions }, mostConsistentMonth { month, activeDays, days (that the cache holds), sharePct }, streaks { days, weeks } (each { from, to, length }), longest { date, id, name, sport, hours, seconds, km }, biggest { date, id, name, sport, load, estimate }, records (by distance, such as "5k": [{ date, id, name, time, previous }], oldest first), rhythm { weekdays (7 counts, Monday first), topWeekday (0 is Monday), timeOfDay { night, morning, afternoon, evening }, topTimeOfDay }, hrv: [{ month, mean, nights }], rhr: [{ month, mean, days }]. hrv, rhr, id and name can be absent.
 - ctx.type: "all" or the board the widget shows: running, strengthTraining, walking, hiking, cycling, swimming, racket, generic (Other), or another SDK sport name such as alpineSkiing. Each activity has type (the Garmin type key) and sport (the SDK sport name).
 - ctx.from, ctx.to: Mondays of the first and last week of the window; ctx.weeks: every Monday in it.
 - ctx.activities: the activities of the window and of ctx.type. ctx.allActivities: every type. ctx.ofType(list): the same type filter for any list. When the user chooses activity names on the page, ctx.activities and ctx.ofType keep only the activities with those names; ctx.allActivities and ctx.data keep every activity.

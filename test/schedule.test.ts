@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cardFile } from "./card-file";
 import type { Config } from "../src/config";
 import { DashboardWriter, pageCode, readBlock, writeBlock } from "../src/dashboard-page";
 import { preset } from "../src/page/presets";
@@ -37,6 +38,7 @@ import {
   refreshPages,
   registerSchedule,
   run,
+  systemCommand,
   type Run,
   scriptOwner,
   type Status,
@@ -1380,6 +1382,22 @@ describe("AutoRefresh", () => {
       await expect(missing.set({ path: "odd.html" })).rejects.toThrow(/not a dashboard page/);
     });
 
+    it("refuses a year card and says so", async () => {
+      writeFileSync(join(config.dataDir, "garmin-year-2025.html"), cardFile());
+      await expect(auto("linux").set({ path: "garmin-year-2025.html" })).rejects.toThrow(
+        `${join(config.dataDir, "garmin-year-2025.html")} is a year card, not a dashboard page: name a page that the training-dashboard prompt made`,
+      );
+    });
+
+    it("does not take a folder name for a year card", async () => {
+      const folder = join(config.dataDir, "is a year card");
+      mkdirSync(folder);
+      writeFileSync(join(folder, "odd.html"), "<p>hello</p>");
+      await expect(auto("linux").set({ path: "is a year card/odd.html" })).rejects.toThrow(
+        `${join(folder, "odd.html")} is not a dashboard page (no garmin-data block): name a page that the training-dashboard prompt made`,
+      );
+    });
+
     it("keeps the refusal of a page that does not exist", async () => {
       await expect(auto("linux").set({ path: "nope.html" })).rejects.toThrow(
         `${join(config.dataDir, "nope.html")} does not exist: make it first with the training-dashboard prompt`,
@@ -2246,6 +2264,30 @@ describe("run", () => {
   it("rejects a command that does not exist", async () => {
     await expect(run("garmin-no-such-command", [])).rejects.toThrow(/ENOENT/);
   });
+});
+
+// Windows can look for a bare name in the current folder first: another program could take its place
+describe("systemCommand", () => {
+  it("gives the full path of a Windows command", () => {
+    expect(systemCommand("schtasks", "win32", "D:\\Win")).toBe("D:\\Win\\System32\\schtasks.exe");
+    for (const root of [undefined, ""]) {
+      expect(systemCommand("icacls", "win32", root)).toBe("C:\\Windows\\System32\\icacls.exe");
+    }
+  });
+
+  it("keeps a full path, and a command of macOS or Linux", () => {
+    const node = "C:\\Program Files\\nodejs\\node.exe";
+    expect(systemCommand(node, "win32", "C:\\Windows")).toBe(node);
+    expect(systemCommand("crontab", "linux", undefined)).toBe("crontab");
+    expect(systemCommand("launchctl", "darwin", undefined)).toBe("launchctl");
+  });
+
+  it.runIf(process.platform === "win32")(
+    "starts the two commands that the server uses",
+    async () => {
+      for (const cmd of ["icacls", "schtasks"]) expect((await run(cmd, ["/?"])).code).toBe(0);
+    },
+  );
 });
 
 it("realEntry gives the real path of the script, or nothing", () => {

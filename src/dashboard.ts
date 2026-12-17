@@ -39,6 +39,9 @@ const WORKOUT_SESSIONS = 8;
 /** The weeks that getDashboardData covers for an asked number: 12 by default, 1 to 52. */
 export const weeksCovered = (weeks: number | undefined): number =>
   weeks == null ? DEFAULT_WEEKS : Math.min(Math.max(weeks, 1), MAX_WEEKS);
+/** The first day of `weeks` weeks of dashboard data: the Monday of the week that many weeks back. */
+export const dashboardStart = (today: string, weeks: number): string =>
+  mondayOf(addDays(today, -7 * weeks));
 /** The weeks of a page that starts in the week of `since` (yyyy-MM-dd): one more each week, up to 52. */
 export const weeksSince = (since: string, today: string): number =>
   weeksCovered(
@@ -146,7 +149,7 @@ export class GarminDashboard {
   ): Promise<string> {
     const w = weeksCovered(weeks);
     const today = localToday();
-    const start = mondayOf(addDays(today, -7 * w));
+    const start = dashboardStart(today, w);
     // one extra week before: the dashboard shows whole Monday-Sunday weeks
     const prevStart = addDays(start, -7 * (w + 1));
     const recentFrom = addDays(today, -(RECOVERY_DAYS - 1));

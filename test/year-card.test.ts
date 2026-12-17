@@ -104,7 +104,13 @@ describe("cardOf", () => {
     expect(card.months).toHaveLength(10);
     expect(card.biggestMonth?.month).toBe("2026-03");
     expect(card.streaks.days).toEqual({ from: "2026-03-02", to: "2026-03-04", length: 3 });
-    expect(card.longest).toMatchObject({ date: "2026-03-04", sport: "cycling" });
+    // both fields: the exact seconds for the card, the hours that released versions wrote
+    expect(card.longest).toMatchObject({
+      date: "2026-03-04",
+      sport: "cycling",
+      hours: 1.5,
+      seconds: 5400,
+    });
     expect(card.bests.find((b) => b.distance === "10k")).toEqual({
       distance: "10k",
       date: "2026-03-03",

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type GarminApiClient, GarminApiError } from "../src/api-client";
 import type { YearSummary } from "../src/analytics/year";
-import { type CachedRows, GarminDashboard } from "../src/dashboard";
+import { type CachedRows, dashboardStart, GarminDashboard, weeksCovered } from "../src/dashboard";
 import { DashboardWriter, readBlock } from "../src/dashboard-page";
 import { addDays, reviewYear } from "../src/dates";
 import { refreshPages } from "../src/schedule";
@@ -313,7 +313,14 @@ describe("yearOf", () => {
       "2026-10-26",
     );
     expect(y.sports.map((s) => s.sport)).toEqual(["running"]);
-    expect(y.longest).toEqual({ date: "2026-03-02", id: 1, sport: "running", hours: 1, km: 10 });
+    expect(y.longest).toEqual({
+      date: "2026-03-02",
+      id: 1,
+      sport: "running",
+      hours: 1,
+      seconds: 3600,
+      km: 10,
+    });
     for (const key of ["hrv", "rhr"]) {
       expect(y).not.toHaveProperty(key);
       expect(y.coverage).not.toHaveProperty(key);
@@ -588,6 +595,15 @@ describe("getYearReview", () => {
     expect(tool?.description?.replace(/\s+/g, " ")).toContain(
       "or tooLarge (about `estimate` requests, over 20: for a year before this year, say to review a " +
         "newer year first, then this one, which works only in a client with a form). Only yes fetches;",
+    );
+  });
+
+  it("says in the description where the HRV and resting HR come from, and how to add them", async () => {
+    const { client } = await open("2026-07-28", undefined);
+    const tool = (await client.listTools()).tools.find((t) => t.name === "getYearReview");
+    expect(tool?.description?.replace(/\s+/g, " ")).toContain(
+      "HRV and resting HR are only what the cache has: `year.coverage.hrv` and `year.coverage.rhr` say which days. " +
+        "`getDashboardData` with `weeks` 52 and `recoveryHistory` adds those of the last 52 weeks: say it only as an offer, and call it only when the user asks. null is n/a, never 0.",
     );
   });
 
@@ -1058,8 +1074,14 @@ describe("getYearReview", () => {
     const keys = new Set([...Object.keys(reply), ...keysOf(reply.year)]);
     const has = (name: string) =>
       name.includes(".") ? (at(reply, name) ?? at(reply.year, name)) !== undefined : keys.has(name);
-    // the tool, its other argument, the server and the values of fill.asked
-    const noField = new Set(["garmin-personal", "getYearReview", "path", ".html"]);
+    // the tool, its other argument, the server, an argument of the dashboard tool and the values of fill.asked
+    const noField = new Set([
+      "garmin-personal",
+      "getYearReview",
+      "path",
+      ".html",
+      "recoveryHistory",
+    ]);
     const asked = ["notNeeded", "yes", "no", "unasked", "tooLarge"];
     const template = readFileSync(new URL("../prompts/year-review.md", import.meta.url), "utf8");
     const quoted = [...template.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
@@ -1160,6 +1182,154 @@ describe("getYearReview twice at the same time", () => {
     expect((await callTwice()).map((fill) => fill.asked)).toEqual(["notNeeded", "yes"]);
     expect(messages()).toHaveLength(2);
     expect(api.getJson).toHaveBeenCalledTimes(2);
+  });
+});
+
+const stub = async () => "{}";
+const of = (list: { month: string; mean: number | null }[] | undefined) =>
+  list?.find((m) => m.month === "2026-04")?.mean;
+
+/** Garmin has HRV and a resting HR for each day of a range. */
+const wearsWatch = () =>
+  api.getJson.mockImplementation(async (path: string, q: Record<string, string> = {}) => {
+    const days: string[] = [];
+    const [from, to] = path.startsWith("/hrv-service")
+      ? path.split("/").slice(-2)
+      : [q.startDate, q.endDate];
+    for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+    if (path.startsWith("/hrv-service")) {
+      return { hrvSummaries: days.map((d) => ({ calendarDate: d, lastNightAvg: 50 })) };
+    }
+    if (path.startsWith("/sleep-service")) return days.map((d) => ({ calendarDate: d }));
+    if (path.startsWith("/usersummary-service")) {
+      return { data: days.map((d) => ({ calendarDate: d, heartRate: { restingValue: 45 } })) };
+    }
+    return [];
+  });
+/** The cache of a dashboard of 12 weeks, made by one. */
+const dashboardOf12Weeks = async () => {
+  const tools = { getHeartRateZones: stub, getFitnessAge: stub, hasFit: async () => true };
+  const d = new GarminDashboard(
+    tools as unknown as GarminTools,
+    api as unknown as GarminApiClient,
+    dir,
+  );
+  save({ activities: byId(row(1, "2026-10-20")) });
+  wearsWatch();
+  await d.getDashboardData(12);
+  return d;
+};
+/** The months of April with a mean, and the coverage, in the review of 2026. */
+const april = async () => {
+  const { reply } = await review({});
+  return { hrv: of(reply.year.hrv), rhr: of(reply.year.rhr), coverage: reply.year.coverage };
+};
+
+/** The mean of a month in a list of months of the review; undefined for a month without a row. */
+const meanOf = (list: { month: string; mean: number | null }[] | undefined, month: string) =>
+  list?.find((m) => m.month === month)?.mean;
+/** A dashboard with no cache, and a Garmin that has HRV and resting HR for each day. */
+const freshDashboard = () => {
+  const tools = { getHeartRateZones: stub, getFitnessAge: stub, hasFit: async () => true };
+  wearsWatch();
+  return new GarminDashboard(
+    tools as unknown as GarminTools,
+    api as unknown as GarminApiClient,
+    dir,
+  );
+};
+/** The review of `year`: the months with a mean for the HRV and the resting HR, and the coverage. */
+const yearOfReview = async (year: number) => {
+  const { reply } = await review({ year });
+  return reply.year as {
+    hrv?: { month: string; mean: number | null }[];
+    rhr?: { month: string; mean: number | null }[];
+    coverage: { rhr?: { from: string } | null };
+  };
+};
+
+describe("the hint of the year-review prompt: getDashboardData adds the HRV and resting HR", () => {
+  it("leaves months without resting HR after 12-week dashboards, although coverage.rhr starts early; 52 weeks fill them", async () => {
+    const d = freshDashboard();
+    for (const day of ["2026-01-10", "2026-03-25", "2026-06-10", "2026-08-28", "2026-11-10"]) {
+      setToday(day);
+      await d.getDashboardData(12);
+    }
+    const holes = await yearOfReview(2026);
+    expect(holes.coverage.rhr?.from).toBe("2026-01-01");
+    for (const month of ["2026-02", "2026-04", "2026-07"]) {
+      expect(meanOf(holes.rhr, month)).toBeUndefined();
+    }
+    await d.getDashboardData(52, false, true);
+    const filled = await yearOfReview(2026);
+    for (const month of ["2026-02", "2026-04", "2026-07"]) {
+      expect(meanOf(filled.rhr, month)).toBe(45);
+    }
+  });
+
+  it("keeps the HRV of January after 52 weeks and 12 weeks later, and not the resting HR", async () => {
+    const d = freshDashboard();
+    setToday("2026-12-31");
+    await d.getDashboardData(52, false, true);
+    expect(meanOf((await yearOfReview(2026)).rhr, "2026-01")).toBe(45);
+    setToday("2027-03-10");
+    await d.getDashboardData(12);
+    const after = await yearOfReview(2026);
+    expect(meanOf(after.hrv, "2026-01")).toBe(50);
+    expect(meanOf(after.rhr, "2026-01")).toBeUndefined();
+    // the rows of the last 53 weeks stay
+    expect(meanOf(after.rhr, "2026-04")).toBe(45);
+  });
+
+  it("has the value of the first day that 52 weeks reach, and not the day before", async () => {
+    setToday("2026-12-17");
+    // the reach that the prompt names on this day: the maximum of weeks must not get smaller
+    expect(dashboardStart("2026-12-17", weeksCovered(52))).toBe("2025-12-15");
+    const d = freshDashboard();
+    await d.getDashboardData(52, false, true);
+    const held = await d.readCached("2025-12-14", "2025-12-15");
+    expect(held.hrv.map((r) => r.date)).toEqual(["2025-12-15"]);
+    expect(held.recovery.map((r) => r.date)).toEqual(["2025-12-15"]);
+  });
+
+  it("has no HRV and no resting HR of a month in spring after a dashboard of 12 weeks", async () => {
+    await dashboardOf12Weeks();
+    const { hrv, rhr, coverage } = await april();
+    expect(hrv).toBeUndefined();
+    expect(rhr).toBeUndefined();
+    expect(coverage.hrv.from > "2026-04-30").toBe(true);
+    expect(coverage.rhr.from > "2026-04-30").toBe(true);
+  });
+
+  it("has both after 52 weeks with recoveryHistory, and keeps them after an update of 12 weeks", async () => {
+    const d = await dashboardOf12Weeks();
+    await d.getDashboardData(52, false, true);
+    expect(await april()).toMatchObject({ hrv: 50, rhr: 45 });
+    await d.getDashboardData(12);
+    expect(await april()).toMatchObject({ hrv: 50, rhr: 45 });
+  });
+
+  it("has the HRV but not the resting HR of that month with 52 weeks alone", async () => {
+    const d = await dashboardOf12Weeks();
+    await d.getDashboardData(52);
+    const { hrv, rhr, coverage } = await april();
+    expect(hrv).toBe(50);
+    expect(rhr).toBeUndefined();
+    expect(coverage.hrv.from < "2026-04-01").toBe(true);
+    expect(coverage.rhr.from > "2026-10-01").toBe(true);
+  });
+
+  it("has no HRV for a watch that does not record it, also after 52 weeks", async () => {
+    const d = await dashboardOf12Weeks();
+    api.getJson.mockImplementation(async (path: string) =>
+      path.startsWith("/hrv-service")
+        ? { hrvSummaries: [] }
+        : path.startsWith("/usersummary-service")
+          ? { data: [] }
+          : [],
+    );
+    await d.getDashboardData(52, false, true);
+    expect((await april()).hrv).toBeUndefined();
   });
 });
 

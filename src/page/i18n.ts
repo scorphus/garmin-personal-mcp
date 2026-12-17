@@ -65,6 +65,13 @@ export function widgetText(
 
 export type T = (key: Key, params?: Record<string, string | number>) => string;
 
+/** A language that the reader saved, when the page has it ("auto" is a choice of the menu too). */
+export function savedLanguage(saved: string | null): string | undefined {
+  return saved !== null && (saved === "auto" || Object.hasOwn(LANGUAGE_NAMES, saved))
+    ? saved
+    : undefined;
+}
+
 /** The chosen language when it is built in; for "auto", the first browser language that is; else English. */
 export function pickLang(choice: string, browser: readonly string[]): string {
   if (Object.hasOwn(CATALOGUES, choice)) return choice;

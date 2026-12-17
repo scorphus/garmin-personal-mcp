@@ -11,6 +11,7 @@ import {
   LANGUAGE_NAMES,
   languageTexts,
   pickLang,
+  savedLanguage,
   translator,
   translatorOf,
 } from "../page/i18n";
@@ -265,7 +266,7 @@ export function slidesOf(v: View): Slide[] {
       body: () => [
         head(long.sport, t("card.longest")),
         h("div", { class: "grow" }),
-        h("div", { class: "big hl" }, fmt.hms(long.hours * 3600)),
+        h("div", { class: "big hl" }, fmt.hms(long.seconds ?? long.hours * 3600)),
         h(
           "div",
           { class: "sub" },
@@ -431,7 +432,7 @@ export function showCard(blocks: Blocks): void {
   const savedStyle = store.get("garmin-card-style");
   // a style in the data only opens the card: the menu stays free
   root.dataset.style = read.style ?? STYLES.find((id) => id === savedStyle) ?? "classic";
-  let choice = store.get("garmin-lang") ?? settings.language ?? "auto";
+  let choice = savedLanguage(store.get("garmin-lang")) ?? settings.language ?? "auto";
   const state = { at: 0, paused: false };
   /** The video made, and the one being made, with the language and theme they show. */
   let made: (Video & { key: string; url: string }) | null = null;

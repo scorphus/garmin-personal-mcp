@@ -103,6 +103,9 @@ jobs:
         # work on the systems that users have now
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [22, 26]
+        # GitHub often has no free macOS runner, and the run is then red: one job, not two
+        exclude:
+          - { os: macos-latest, node: 22 }
     steps:
       - uses: actions/checkout@v7
         with:

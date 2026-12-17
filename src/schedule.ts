@@ -9,7 +9,15 @@ import { name } from "../package.json";
 import { isLate } from "./analytics/calc";
 import type { Config } from "./config";
 import { confirm } from "./confirm";
-import { type DashboardWriter, isDay, pageTarget, patchDue, readExisting } from "./dashboard-page";
+import {
+  type DashboardWriter,
+  isDay,
+  localTarget,
+  pageTarget,
+  patchDue,
+  readExisting,
+  YearCardError,
+} from "./dashboard-page";
 import { syncGaps } from "./digest";
 import { LOG_DIR, log } from "./log";
 import { MODEL_ONLY, writeAtomically } from "./tools";
@@ -105,10 +113,20 @@ export type Run = (
   input?: string,
 ) => Promise<{ code: number; stdout: string; stderr: string }>;
 
+/** The full path of a Windows command given by name: a program with the same name in another folder must not run. */
+export const systemCommand = (
+  cmd: string,
+  platform: NodeJS.Platform = process.platform,
+  root = process.env.SystemRoot,
+): string =>
+  platform === "win32" && !win32.isAbsolute(cmd)
+    ? win32.join(root || "C:\\Windows", "System32", `${cmd}.exe`)
+    : cmd;
+
 /** Runs a command without a shell; its output never reaches our stdout. */
 export const run: Run = (cmd, args, input) =>
   new Promise((ok, fail) => {
-    const p = spawn(cmd, args, { stdio: "pipe" });
+    const p = spawn(systemCommand(cmd), args, { stdio: "pipe" });
     let stdout = "";
     let stderr = "";
     p.stdout.on("data", (d) => (stdout += d));
@@ -665,7 +683,7 @@ export class AutoRefresh {
         `Save the API key in ${this.config.apiKeyFile} first, with the setup command: a scheduled job cannot read the key from your MCP client`,
       );
     }
-    const page = pageTarget(this.config.dataDir, o.path);
+    const page = localTarget(this.config.dataDir, o.path);
     if (!existsSync(page)) {
       throw new Error(`${page} does not exist: make it first with the training-dashboard prompt`);
     }
@@ -679,6 +697,12 @@ export class AutoRefresh {
     try {
       text = await readExisting(page);
     } catch (e) {
+      if (e instanceof YearCardError) {
+        throw new Error(
+          `${page} is a year card, not a dashboard page: name a page that the training-dashboard prompt made`,
+          { cause: e },
+        );
+      }
       // a read error has a code; the error of a page without the block has none
       const code = (e as { code?: unknown }).code;
       if (typeof code === "string") {
