@@ -109,8 +109,8 @@ fetches the new night from Garmin and writes the page, and the bookmark shows it
 
 ## Refresh every night
 
-`.github/workflows/refresh-dashboard.yml` calls `POST /refresh` every day at 22:00 UTC: 23:00 in
-Berlin in winter, 00:00 in summer. It waits for a sleeping instance to start and tries again 3
+`.github/workflows/refresh-dashboard.yml` calls `POST /refresh` every day at 21:30 UTC: 22:30 in
+Berlin in winter, 23:30 in summer. It waits for a sleeping instance to start and tries again 3
 times. To set it up:
 
 1. In the repository on GitHub, open Settings > Secrets and variables > Actions and add two

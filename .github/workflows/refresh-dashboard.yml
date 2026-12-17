@@ -2,8 +2,8 @@ name: Refresh dashboard
 
 on:
   schedule:
-    # GitHub runs cron in UTC, with no summer time: 23:00 in Berlin in winter, 00:00 in summer
-    - cron: "0 22 * * *"
+    # GitHub runs cron in UTC, with no summer time: 22:30 in Berlin in winter, 23:30 in summer
+    - cron: "30 21 * * *"
   workflow_dispatch:
 
 permissions: {}
