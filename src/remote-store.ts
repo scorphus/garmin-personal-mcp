@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import nodePath, { dirname, join } from "node:path";
 import postgres from "postgres";
 import { log } from "./log";
 
@@ -21,6 +21,22 @@ export function signFile(secret: string, path: string, content: Buffer): string 
     .update(content)
     .digest("hex");
 }
+
+type PathApi = Pick<typeof nodePath, "isAbsolute" | "join" | "relative" | "sep">;
+
+/** The stored path of `file` in `dir`: the table's key, with `/` on every system. */
+export function storedPath(dir: string, file: string, p: PathApi = nodePath): string {
+  return p.relative(dir, file).split(p.sep).join("/");
+}
+
+/** The file in `dir` for a stored path, or undefined when the path is not a file in `dir`. */
+export function localPath(dir: string, path: string, p: PathApi = nodePath): string | undefined {
+  const parts = path.split("/");
+  if (p.isAbsolute(path) || path.includes("\\") || parts.some((s) => s === "" || s === ".."))
+    return undefined;
+  return p.join(dir, ...parts);
+}
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function pgStore(url: string): Store {
@@ -76,7 +92,7 @@ export function persist(store: Store, dir: string, secret: string) {
     for (const entry of entries) {
       if (!entry.isFile() || entry.name.endsWith(".tmp")) continue;
       const file = join(entry.parentPath, entry.name);
-      const path = relative(dir, file);
+      const path = storedPath(dir, file);
       seen.add(path);
       if ((await stat(file)).size > MAX_BYTES) {
         log("WARN", `not saved, over 10 MB: ${path}`);
@@ -107,7 +123,8 @@ export function persist(store: Store, dir: string, secret: string) {
     async hydrate(): Promise<void> {
       await mkdir(dir, { recursive: true });
       for (const { path, content, sha256 } of await store.all()) {
-        if (isAbsolute(path) || path.split(/[/\\]/).some((p) => p === "" || p === "..")) {
+        const file = localPath(dir, path);
+        if (!file) {
           log("WARN", `skipped a stored file outside the data folder: ${JSON.stringify(path)}`);
           continue;
         }
@@ -121,7 +138,6 @@ export function persist(store: Store, dir: string, secret: string) {
           known.set(path, "");
           continue;
         }
-        const file = join(dir, path);
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, content, { mode: 0o600 });
         known.set(path, sha);

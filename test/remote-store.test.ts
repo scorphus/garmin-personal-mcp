@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import { log } from "../src/log";
-import { persist, pgStore, signFile } from "../src/remote-store";
+import { localPath, persist, pgStore, signFile, storedPath } from "../src/remote-store";
 import { fakeStore, SECRET } from "./fake-store";
 import { fitFile } from "./fit-file";
 
@@ -39,10 +39,14 @@ describe("persist", () => {
     await persist(store, dir, SECRET).hydrate();
     expect(await readFile(join(dir, "fit/77.fit"))).toEqual(fit);
     expect(await readFile(join(dir, "dashboard-cache.json"), "utf8")).toBe("{}");
+  });
+
+  it.skipIf(process.platform === "win32")("restores a file with mode 600", async () => {
+    await persist(fakeStore({ "fit/77.fit": Buffer.from("f") }), dir, SECRET).hydrate();
     expect((await stat(join(dir, "fit/77.fit"))).mode & 0o777).toBe(0o600);
   });
 
-  it.each(["/etc/x", "../x", "fit/../../x", "", "fit/", "a//b"])(
+  it.each(["/etc/x", "../x", "fit/../../x", "", "fit/", "a//b", "..\\x", "fit\\..\\..\\x"])(
     "skips a stored path %j that is not a file in the data folder",
     async (path) => {
       const store = fakeStore({ [path]: Buffer.from("x"), "ok.json": Buffer.from("1") });
@@ -179,6 +183,29 @@ describe("persist", () => {
       await sync.flush();
       expect(store.put).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("storedPath and localPath", () => {
+  it.each<[string, typeof posix, string, string]>([
+    ["posix", posix, "/data", "/data/fit/1.fit"],
+    ["win32", win32, "C:\\data", "C:\\data\\fit\\1.fit"],
+  ])("%s: keeps fit/1.fit with / and restores it in the fit folder", (_, p, folder, file) => {
+    expect(storedPath(folder, file, p)).toBe("fit/1.fit");
+    expect(localPath(folder, "fit/1.fit", p)).toBe(file);
+  });
+
+  it.each([
+    ["posix", posix],
+    ["win32", win32],
+  ] as const)("%s: skips a path outside the data folder", (_, p) => {
+    for (const path of ["/x", "C:\\x", "\\\\server\\x", "..\\x", "fit\\..\\..\\x", "fit\\1.fit"]) {
+      expect(localPath("/data", path, p), path).toBeUndefined();
+    }
+  });
+
+  it("win32: skips a path with a drive", () => {
+    expect(localPath("C:\\data", "C:/x", win32)).toBeUndefined();
   });
 });
 
