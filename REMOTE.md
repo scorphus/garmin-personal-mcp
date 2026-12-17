@@ -58,6 +58,10 @@ The server does not start when `MCP_API_TOKEN` is missing or has fewer than 32 c
 Both secrets are in the service's Environment page. Change the Garmin key there when it expires.
 To make a new `MCP_API_TOKEN`, edit its value there, then sign in again from the connector.
 
+The server asks Garmin for an access token once, keeps it in `garmin-token.bin` in the data folder,
+encrypted with AES-256-GCM under a key made from `MCP_API_TOKEN`, and gives it to every tool call
+until 5 minutes before it expires (24 hours at most) or until Garmin refuses it.
+
 `GARMIN_DATA_DIR` is `/tmp/garmin-data`. The disk of a free instance is erased at each restart and
 deploy. Without `DATABASE_URL`, the dashboard page, the caches and the .FIT files are lost then.
 
@@ -177,7 +181,7 @@ the list, but its result is of no use on Render.
 ## Sync with upstream
 
 The remote server is in files that upstream does not have: `src/http.ts`, `src/remote-http.ts`,
-`src/remote-auth.ts`, `src/remote-store.ts`, `src/remote-tools.ts`,
+`src/remote-auth.ts`, `src/remote-store.ts`, `src/remote-token.ts`, `src/remote-tools.ts`,
 `tsdown.http.config.ts`, `render.yaml`, `.github/workflows/refresh-dashboard.yml`, `relay/`, this
 file and their tests (`test/http.test.ts`, `test/remote-*.test.ts`, `test/relay.test.ts`,
 `test/fake-store.ts` and `test/e2e/remote-pages.e2e.ts`). It also adds

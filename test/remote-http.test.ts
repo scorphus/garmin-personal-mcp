@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { type AddressInfo, connect as connectSocket } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardWriter, type WriteResult } from "../src/dashboard-page";
+import { log } from "../src/log";
 import { main } from "../src/remote-http";
 import type { Store } from "../src/remote-store";
 import { fakeStore, SECRET } from "./fake-store";
@@ -708,5 +709,163 @@ describe("with a store", () => {
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
     exit.mockRestore();
     expect(store.files.get("a.json")?.toString()).toBe("1");
+  });
+});
+
+const KEPT = "garmin-token.bin";
+
+const issue = (token: string) => () => Response.json({ access_token: token, expires_in: 86400 });
+
+async function fit(activityId: number, secret = TOKEN) {
+  const client = await connect("/mcp", { Authorization: `Bearer ${secret}` });
+  const r = await client.callTool({ name: "downloadActivityFit", arguments: { activityId } });
+  await client.close();
+  return r;
+}
+
+/** Calls a tool and waits for the data folder to be saved in `store`. */
+async function fitAndSave(activityId: number, store: ReturnType<typeof fakeStore>) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await fit(activityId);
+  await vi.advanceTimersByTimeAsync(2000);
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(store.files.has(KEPT)).toBe(true));
+}
+
+/** The disk of a free instance is erased at each restart. */
+async function eraseDisk() {
+  await rm(dataDir, { recursive: true, force: true });
+}
+
+describe("Garmin token", () => {
+  let tokens: string[];
+  let asked: number;
+  let tokenAnswer: () => Response;
+  let refused: Set<string>;
+
+  function garmin(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+    const url = String(input);
+    if (!url.startsWith(GARMIN)) return realFetch(input, init);
+    if (url.includes("/personalapitoken-service/")) {
+      asked++;
+      return Promise.resolve(tokenAnswer());
+    }
+    const auth = new Headers(init?.headers).get("authorization") ?? "";
+    tokens.push(auth);
+    if (refused.has(auth)) return Promise.resolve(new Response("", { status: 401 }));
+    return Promise.resolve(new Response(FIT.slice()));
+  }
+
+  beforeEach(() => {
+    tokens = [];
+    asked = 0;
+    refused = new Set();
+    tokenAnswer = issue("garmin-token");
+    vi.stubEnv("GARMIN_PERSONAL_API_KEY", "garmin-key");
+    vi.stubGlobal("fetch", vi.fn(garmin));
+    vi.mocked(log).mockClear();
+  });
+
+  afterEach(() => {
+    server.close();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("asks Garmin once for two tool calls, and shows the token nowhere", async () => {
+    await restart();
+    const results = [await fit(1), await fit(2)];
+    expect(asked).toBe(1);
+    expect(tokens).toEqual(["Bearer garmin-token", "Bearer garmin-token"]);
+    await writeFile(join(dataDir, "garmin-dashboard.html"), PAGE);
+    const page = await (await fetch(`${base}/dashboard`, { headers: bearer })).text();
+    const seen = JSON.stringify([results, page, vi.mocked(log).mock.calls]);
+    expect(seen).not.toContain("garmin-token");
+  });
+
+  it("reuses the token kept by an earlier instance, without asking Garmin", async () => {
+    const store = fakeStore();
+    await restart(store);
+    await fitAndSave(1, store);
+    expect(asked).toBe(1);
+    await eraseDisk();
+    await restart(store);
+    await fit(2);
+    expect(asked).toBe(1);
+    expect(tokens).toEqual(["Bearer garmin-token", "Bearer garmin-token"]);
+  });
+
+  it("keeps the token encrypted with a key from MCP_API_TOKEN", async () => {
+    const store = fakeStore();
+    await restart(store);
+    await fitAndSave(1, store);
+    expect(store.files.get(KEPT)?.includes("garmin-token")).toBe(false);
+    await eraseDisk();
+    await restart(store, "b".repeat(40));
+    await fit(2, "b".repeat(40));
+    expect(asked).toBe(2);
+  });
+
+  it("asks again when the kept token has expired", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await restart();
+    await fit(1);
+    vi.advanceTimersByTime(86400_000);
+    tokenAnswer = issue("new-token");
+    await fit(2);
+    vi.useRealTimers();
+    expect(asked).toBe(2);
+    expect(tokens).toEqual(["Bearer garmin-token", "Bearer new-token"]);
+  });
+
+  it("drops the kept token that Garmin refuses, and keeps the new one", async () => {
+    await restart();
+    await fit(1);
+    refused.add("Bearer garmin-token");
+    tokenAnswer = issue("new-token");
+    await fit(2);
+    await fit(3);
+    expect(asked).toBe(2);
+    expect(tokens).toEqual([
+      "Bearer garmin-token",
+      "Bearer garmin-token",
+      "Bearer new-token",
+      "Bearer new-token",
+    ]);
+  });
+
+  it("keeps a valid token while the token service fails", async () => {
+    const store = fakeStore();
+    await restart(store);
+    await fitAndSave(1, store);
+    const kept = store.files.get(KEPT);
+    tokenAnswer = () => new Response("", { status: 500 });
+    await eraseDisk();
+    await restart(store);
+    const r = await fit(2);
+    expect(r.isError).toBeFalsy();
+    expect(asked).toBe(1);
+    expect(store.files.get(KEPT)).toEqual(kept);
+  });
+
+  it("keeps nothing when the token request fails, and asks again on the next call", async () => {
+    await restart();
+    tokenAnswer = () => new Response("", { status: 500 });
+    expect((await fit(1)).isError).toBe(true);
+    tokenAnswer = issue("garmin-token");
+    await fit(2);
+    await fit(3);
+    expect(asked).toBe(2);
+  });
+
+  it("still serves the token when it cannot be kept on disk", async () => {
+    await restart();
+    await mkdir(join(dataDir, KEPT), { recursive: true });
+    const r = await fit(1);
+    expect(r.isError).toBeFalsy();
+    expect(vi.mocked(log).mock.calls).toContainEqual([
+      "WARN",
+      expect.stringMatching(/^could not keep the Garmin token: /),
+    ]);
   });
 });

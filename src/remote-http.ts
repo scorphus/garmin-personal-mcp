@@ -14,6 +14,7 @@ import { pageTarget, type WriteResult } from "./dashboard-page";
 import { log } from "./log";
 import { createAuth } from "./remote-auth";
 import { persist, pgStore, type Store } from "./remote-store";
+import { keepGarminToken } from "./remote-token";
 import { registerRemoteTools } from "./remote-tools";
 import { refreshPages } from "./schedule";
 import { createParts, createServer } from "./server";
@@ -105,6 +106,11 @@ export function main(
     ...env,
     GARMIN_DATA_DIR: env.GARMIN_DATA_DIR || "/tmp/garmin-data",
   });
+  const restoreFetch = keepGarminToken(
+    token,
+    config.baseUrl,
+    join(config.dataDir, "garmin-token.bin"),
+  );
   const fit = new GarminTools(new GarminApiClient(config), config.dataDir);
   const mcp = createMcpHandler(() => {
     const server = createServer(config);
@@ -159,6 +165,7 @@ export function main(
       res.destroy();
     });
   });
+  http.on("close", restoreFetch);
   const auth = createAuth(
     token,
     () => env.RENDER_EXTERNAL_URL || `http://localhost:${(http.address() as AddressInfo).port}`,
