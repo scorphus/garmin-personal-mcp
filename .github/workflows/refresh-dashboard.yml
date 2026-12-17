@@ -16,4 +16,5 @@ jobs:
         env:
           MCP_URL: ${{ secrets.MCP_URL }}
           MCP_API_TOKEN: ${{ secrets.MCP_API_TOKEN }}
-        run: curl --fail --retry 3 --retry-delay 30 --max-time 180 -X POST -H "Authorization: Bearer $MCP_API_TOKEN" "$MCP_URL/refresh"
+        run: >-
+          curl --fail --retry 3 --retry-delay 30 --max-time 180 -X POST -H "Authorization: Bearer $MCP_API_TOKEN" "$MCP_URL/refresh"
