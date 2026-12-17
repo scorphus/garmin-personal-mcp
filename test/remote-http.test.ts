@@ -565,7 +565,9 @@ describe("saved pages", () => {
   it("serves the newest year card", async () => {
     const cookie = await viewCookie("/year-card");
     const get = () => fetch(`${base}/year-card`, { headers: { Cookie: cookie } });
-    expect((await get()).status).toBe(404);
+    const before = await get();
+    expect(before.status).toBe(404);
+    expect(await before.text()).toBe("No page yet. Ask your assistant to show the year card.");
     await writeFile(join(dataDir, "garmin-year-2025.html"), "2025");
     await writeFile(join(dataDir, "garmin-year-2026.html"), "2026");
     await writeFile(join(dataDir, "garmin-year-2026.html.bak"), "old");

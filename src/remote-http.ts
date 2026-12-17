@@ -70,10 +70,10 @@ const YEAR_CARD_CSP = [
   ...CARD_POLICY,
 ].join("; ");
 
-async function servePage(file: string | undefined, csp: string): Promise<Response> {
+async function servePage(file: string | undefined, csp: string, ask: string): Promise<Response> {
   const html = file === undefined ? undefined : await readFile(file).catch(() => undefined);
   if (html === undefined) {
-    return new Response("No page yet. Ask your assistant to write the dashboard.", {
+    return new Response(`No page yet. Ask your assistant to ${ask}.`, {
       status: 404,
       headers: NO_STORE,
     });
@@ -171,8 +171,10 @@ export function main(
     () => env.RENDER_EXTERNAL_URL || `http://localhost:${(http.address() as AddressInfo).port}`,
   );
   const pages: Partial<Record<string, () => Promise<Response>>> = {
-    "/dashboard": async () => servePage(pageTarget(config.dataDir, undefined), DASHBOARD_CSP),
-    "/year-card": async () => servePage(await newestYearCard(config.dataDir), YEAR_CARD_CSP),
+    "/dashboard": async () =>
+      servePage(pageTarget(config.dataDir, undefined), DASHBOARD_CSP, "write the dashboard"),
+    "/year-card": async () =>
+      servePage(await newestYearCard(config.dataDir), YEAR_CARD_CSP, "show the year card"),
   };
   const handle = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
