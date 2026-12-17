@@ -1,0 +1,19 @@
+name: Refresh dashboard
+
+on:
+  schedule:
+    # GitHub runs cron in UTC, with no summer time: 23:00 in Berlin in winter, 00:00 in summer
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh the dashboard on the remote server
+        env:
+          MCP_URL: ${{ secrets.MCP_URL }}
+          MCP_API_TOKEN: ${{ secrets.MCP_API_TOKEN }}
+        run: curl --fail --retry 3 --retry-delay 30 --max-time 180 -X POST -H "Authorization: Bearer $MCP_API_TOKEN" "$MCP_URL/refresh"

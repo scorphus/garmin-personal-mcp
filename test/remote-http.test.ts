@@ -1,18 +1,21 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { type AddressInfo, connect as connectSocket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DashboardWriter, type WriteResult } from "../src/dashboard-page";
 import { main } from "../src/remote-http";
+import type { Store } from "../src/remote-store";
+import { fakeStore, SECRET } from "./fake-store";
 import { fitFile } from "./fit-file";
 
 vi.mock("../src/log", () => ({ log: vi.fn() }));
 
-const TOKEN = "a".repeat(40);
+const TOKEN = SECRET;
 const GARMIN = "https://garmin.test";
 const FIT = fitFile();
 const realFetch = fetch;
@@ -452,5 +455,258 @@ describe("remote HTTP server", () => {
   it("answers /health without a token", async () => {
     const r = await fetch(`${base}/health`);
     expect(r.status).toBe(200);
+  });
+});
+
+/** Starts a new instance once the old one has put fetch back. */
+async function restart(store?: Store, secret = TOKEN) {
+  const closed = once(server, "close");
+  server.close();
+  server.closeAllConnections();
+  await closed;
+  server = main(
+    { MCP_API_TOKEN: secret, PORT: "0", GARMIN_DATA_DIR: dataDir, GARMIN_BASE_URL: GARMIN },
+    store,
+  );
+  await once(server, "listening");
+  base = `http://localhost:${(server.address() as AddressInfo).port}`;
+}
+
+const PAGE = "<!doctype html><title>Dashboard</title>";
+
+/** The page writer writes a page into the data folder, as a refresh with Garmin data would. */
+function fakeWrite(html = PAGE) {
+  return vi.spyOn(DashboardWriter.prototype, "write").mockImplementation(async () => {
+    const path = join(dataDir, "garmin-dashboard.html");
+    await writeFile(path, html);
+    return {
+      path,
+      page: "updated",
+      digest: { sync: { garminCalls: 4, newActivities: 1 } },
+    } as unknown as WriteResult;
+  });
+}
+
+const bearer = { Authorization: `Bearer ${TOKEN}` };
+
+/** Sign in on the page of `path` and return the cookie it sets. */
+async function viewCookie(path = "/dashboard") {
+  const r = await post(path, { password: TOKEN });
+  return (r.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
+const csp = async (path: string) =>
+  (await fetch(`${base}${path}`, { headers: bearer })).headers.get("content-security-policy");
+
+describe("saved pages", () => {
+  it.each<Record<string, string>>([
+    {},
+    { Authorization: `Bearer ${"b".repeat(40)}` },
+    { Cookie: "garmin_view=x.y" },
+  ])("shows the sign-in page on /dashboard with headers %j", async (headers) => {
+    await writeFile(join(dataDir, "garmin-dashboard.html"), PAGE);
+    const r = await fetch(`${base}/dashboard`, { headers });
+    expect(r.status).toBe(401);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const html = await r.text();
+    expect(html).toContain('<form method="post" action="/dashboard">');
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain('name="request"');
+    expect(html).not.toContain("Dashboard</title>");
+  });
+
+  it("answers 404 before a page exists, and the page after", async () => {
+    const before = await fetch(`${base}/dashboard`, { headers: bearer });
+    expect(before.status).toBe(404);
+    expect(await before.text()).toBe("No page yet. Ask your assistant to write the dashboard.");
+    await writeFile(join(dataDir, "garmin-dashboard.html"), PAGE);
+    const r = await fetch(`${base}/dashboard`, { headers: bearer });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(await r.text()).toBe(PAGE);
+  });
+
+  it("serves the saved pages in a sandbox, with only what each page needs", async () => {
+    await writeFile(join(dataDir, "garmin-dashboard.html"), PAGE);
+    await writeFile(join(dataDir, "garmin-year-2026.html"), PAGE);
+    expect(await csp("/dashboard")).toBe(
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'",
+    );
+    expect(await csp("/year-card")).toBe(
+      "sandbox allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'",
+    );
+  });
+
+  it("sets a 30-day cookie on the right password and serves the page with it", async () => {
+    await writeFile(join(dataDir, "garmin-dashboard.html"), PAGE);
+    const r = await post("/dashboard", { password: TOKEN });
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("/dashboard");
+    const cookie = r.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(
+      /^garmin_view=[\w-]+\.[\w-]+; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+    );
+    expect(cookie).not.toContain(TOKEN);
+    const page = await fetch(`${base}/dashboard`, { headers: { Cookie: cookie.split(";")[0] } });
+    expect(await page.text()).toBe(PAGE);
+  });
+
+  it("shows the page again on a wrong password, without a cookie", async () => {
+    const r = await post("/dashboard", { password: "b".repeat(40) });
+    expect(r.status).toBe(401);
+    expect(r.headers.get("set-cookie")).toBeNull();
+    expect(await r.text()).toContain("The password is not correct.");
+    const empty = await fetch(`${base}/dashboard`, { method: "POST", body: "x" });
+    expect(empty.status).toBe(401);
+  });
+
+  it("serves the newest year card", async () => {
+    const cookie = await viewCookie("/year-card");
+    const get = () => fetch(`${base}/year-card`, { headers: { Cookie: cookie } });
+    expect((await get()).status).toBe(404);
+    await writeFile(join(dataDir, "garmin-year-2025.html"), "2025");
+    await writeFile(join(dataDir, "garmin-year-2026.html"), "2026");
+    await writeFile(join(dataDir, "garmin-year-2026.html.bak"), "old");
+    expect(await (await get()).text()).toBe("2026");
+  });
+
+  it("does not take the cookie on /mcp or /refresh, nor another token as the cookie", async () => {
+    const cookie = await viewCookie();
+    const value = cookie.split("=")[1];
+    for (const path of ["/mcp", "/refresh"]) {
+      const r = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { Cookie: cookie, Authorization: `Bearer ${value}` },
+        body: "{}",
+      });
+      expect(r.status).toBe(401);
+    }
+    const { clientId, code } = await signIn();
+    const { access_token } = (await (await exchange(clientId, code)).json()) as Record<
+      string,
+      string
+    >;
+    for (const wrong of [access_token, TOKEN]) {
+      const r = await fetch(`${base}/dashboard`, { headers: { Cookie: `garmin_view=${wrong}` } });
+      expect(r.status).toBe(401);
+    }
+    const other = await fetch(`${base}/dashboard`, {
+      headers: { Authorization: `Bearer ${access_token}` },
+    });
+    expect(other.status).toBe(401);
+  });
+
+  it("refuses a cookie after 30 days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const cookie = await viewCookie();
+    vi.advanceTimersByTime(30 * 86400_000 + 1000);
+    const r = await fetch(`${base}/dashboard`, { headers: { Cookie: `a=b; ${cookie}` } });
+    vi.useRealTimers();
+    expect(r.status).toBe(401);
+  });
+});
+
+describe("refresh", () => {
+  it.each<Record<string, string>>([{}, { Authorization: `Bearer ${"b".repeat(40)}` }])(
+    "answers 401 with headers %j",
+    async (headers) => {
+      const write = fakeWrite();
+      const r = await fetch(`${base}/refresh`, { method: "POST", headers });
+      expect(r.status).toBe(401);
+      expect(write).not.toHaveBeenCalled();
+      write.mockRestore();
+    },
+  );
+
+  it("updates the saved page once, saves the data folder and answers a summary", async () => {
+    const store = fakeStore();
+    await restart(store);
+    const write = fakeWrite();
+    const r = await fetch(`${base}/refresh`, { method: "POST", headers: bearer });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(await r.json()).toEqual({
+      pages: [
+        {
+          path: join(dataDir, "garmin-dashboard.html"),
+          sync: { garminCalls: 4, newActivities: 1 },
+        },
+      ],
+      failed: [],
+      partial: [],
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith({ path: "", onlyExisting: true });
+    expect(store.files.get("garmin-dashboard.html")?.toString()).toBe(PAGE);
+    write.mockRestore();
+  });
+
+  it("answers 500 with the error when the page cannot be updated", async () => {
+    const r = await fetch(`${base}/refresh`, { method: "POST", headers: bearer });
+    expect(r.status).toBe(500);
+    const body = (await r.json()) as { failed: { error: string }[] };
+    expect(body.failed[0].error).toMatch(/does not exist/);
+  });
+});
+
+describe("with a store", () => {
+  it("restores the data folder before it serves MCP", async () => {
+    await restart(fakeStore({ "fit/77.fit": Buffer.from(FIT) }));
+    const client = await connect("/mcp", bearer);
+    const r = await client.callTool({ name: "getActivityFitFile", arguments: { activityId: 77 } });
+    await client.close();
+    const json = JSON.parse((r.content as { text: string }[])[0].text);
+    expect(Buffer.from(json.base64, "base64")).toEqual(Buffer.from(FIT));
+  });
+
+  it("does not serve a dashboard page planted in the store", async () => {
+    const store = fakeStore();
+    store.files.set("garmin-dashboard.html", Buffer.from(PAGE));
+    store.shas.set("garmin-dashboard.html", createHash("sha256").update(PAGE).digest("hex"));
+    await restart(store);
+    expect((await fetch(`${base}/dashboard`, { headers: bearer })).status).toBe(404);
+  });
+
+  it("answers 503 while the store cannot be read, and tries again on the next request", async () => {
+    const store = fakeStore({ "a.json": Buffer.from("1") });
+    const all = store.all.getMockImplementation();
+    store.all.mockRejectedValue(new Error("database: down"));
+    await restart(store);
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+    const r = await fetch(`${base}/dashboard`, { headers: bearer });
+    expect(r.status).toBe(503);
+    expect(await r.text()).toBe("The saved data could not be read. Try again in a minute.");
+    store.all.mockImplementation(all ?? vi.fn());
+    expect((await fetch(`${base}/dashboard`, { headers: bearer })).status).toBe(404);
+    expect(await readFile(join(dataDir, "a.json"), "utf8")).toBe("1");
+  });
+
+  it("saves the page that writeDashboard writes over MCP and serves it on /dashboard", async () => {
+    const store = fakeStore();
+    await restart(store);
+    const write = fakeWrite();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const client = await connect("/mcp", bearer);
+    await client.callTool({ name: "writeDashboard", arguments: {} });
+    await client.close();
+    write.mockRestore();
+    expect(await (await fetch(`${base}/dashboard`, { headers: bearer })).text()).toBe(PAGE);
+    expect(store.files.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(store.files.get("garmin-dashboard.html")?.toString()).toBe(PAGE));
+  });
+
+  it("saves the data folder and stops on SIGTERM", async () => {
+    const store = fakeStore();
+    await restart(store);
+    await fetch(`${base}/dashboard`, { headers: bearer });
+    await writeFile(join(dataDir, "a.json"), "1");
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    process.emit("SIGTERM");
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    exit.mockRestore();
+    expect(store.files.get("a.json")?.toString()).toBe("1");
   });
 });

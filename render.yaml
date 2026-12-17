@@ -15,3 +15,5 @@ services:
         generateValue: true
       - key: GARMIN_DATA_DIR
         value: /tmp/garmin-data
+      - key: DATABASE_URL
+        sync: false

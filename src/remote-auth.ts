@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { log } from "./log";
 
-type Kind = "client" | "request" | "code" | "access" | "refresh";
+type Kind = "client" | "request" | "code" | "access" | "refresh" | "view";
 type Claims = Record<string, unknown>;
 
 const DAY = 86400;
@@ -20,7 +20,10 @@ const TTL: Record<Kind, number> = {
   code: 300,
   access: 30 * DAY,
   refresh: 90 * DAY,
+  view: 30 * DAY,
 };
+
+const VIEW_COOKIE = "garmin_view";
 
 const PAGE_ERRORS = {
   invalid:
@@ -47,22 +50,32 @@ function isRedirectUri(v: unknown): boolean {
   );
 }
 
-function page(
-  status: number,
-  error?: keyof typeof PAGE_ERRORS,
-  request?: string,
-  redirectUri?: string,
-) {
-  const form =
-    request && redirectUri
-      ? `<p>Enter MCP_API_TOKEN to let <strong>${escape(new URL(redirectUri).host)}</strong> read your Garmin data through this server.</p>
-<form method="post" action="/authorize">
-<input type="hidden" name="request" value="${escape(request)}">
-<label for="password">MCP_API_TOKEN</label>
+interface Form {
+  action: string;
+  intro: string;
+  request?: string;
+}
+
+const signInForm = (request: string, redirectUri: string): Form => ({
+  action: "/authorize",
+  intro: `Enter MCP_API_TOKEN to let <strong>${escape(new URL(redirectUri).host)}</strong> read your Garmin data through this server.`,
+  request,
+});
+
+const viewForm = (action: string): Form => ({
+  action,
+  intro: "Enter MCP_API_TOKEN to open this page.",
+});
+
+function page(status: number, error?: keyof typeof PAGE_ERRORS, f?: Form) {
+  const form = f
+    ? `<p>${f.intro}</p>
+<form method="post" action="${f.action}">
+${f.request ? `<input type="hidden" name="request" value="${escape(f.request)}">\n` : ""}<label for="password">MCP_API_TOKEN</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
 <button>Sign in</button>
 </form>`
-      : "";
+    : "";
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -170,7 +183,7 @@ export function createAuth(secret: string, issuer: () => string) {
       code_challenge: challenge,
       state: q.get("state"),
     });
-    return page(200, undefined, request, redirectUri);
+    return page(200, undefined, signInForm(request, redirectUri));
   };
 
   const signIn = (form: FormData | undefined) => {
@@ -180,7 +193,7 @@ export function createAuth(secret: string, issuer: () => string) {
     const redirectUri = String(pending.redirect_uri);
     if (!isSecret(String(form?.get("password") ?? ""))) {
       log("WARN", "sign-in refused: wrong password");
-      return page(401, "password", request, redirectUri);
+      return page(401, "password", signInForm(request, redirectUri));
     }
     const to = new URL(redirectUri);
     const { client_id, code_challenge, state } = pending;
@@ -226,6 +239,33 @@ export function createAuth(secret: string, issuer: () => string) {
       const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(new URL(`${issuer()}/mcp`));
       const auth = await requireBearerAuth({ verifier, resourceMetadataUrl })(request);
       return auth instanceof Response ? auth : undefined;
+    },
+
+    /**
+     * The answer to a browser that opens a saved page: `serve()` with the view cookie or
+     * MCP_API_TOKEN as Bearer token, else the sign-in page, whose right password sets the cookie.
+     */
+    async view(request: Request, serve: () => Promise<Response>): Promise<Response> {
+      const path = new URL(request.url).pathname;
+      if (request.method === "POST") {
+        const form = await request.formData().catch(() => undefined);
+        if (!isSecret(String(form?.get("password") ?? ""))) {
+          log("WARN", "page sign-in refused: wrong password");
+          return page(401, "password", viewForm(path));
+        }
+        const cookie = `${VIEW_COOKIE}=${mint("view", {})}; Max-Age=${TTL.view}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+        return new Response(null, {
+          status: 303,
+          headers: { Location: path, "Set-Cookie": cookie },
+        });
+      }
+      const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+      const cookie = (request.headers.get("cookie") ?? "")
+        .split(/;\s*/)
+        .find((c) => c.startsWith(`${VIEW_COOKIE}=`))
+        ?.slice(VIEW_COOKIE.length + 1);
+      if ((bearer && isSecret(bearer)) || (cookie && open("view", cookie))) return serve();
+      return page(401, undefined, viewForm(path));
     },
 
     /** The answer of a sign-in endpoint, or undefined for another path. */
