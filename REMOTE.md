@@ -139,6 +139,28 @@ A free instance stops after about 15 minutes without requests. The next request 
 which takes a few seconds, and sometimes up to a minute. Nothing calls `/health` on a schedule,
 on purpose: a free instance must be allowed to stop.
 
+## Garmin answers 500 to the token request
+
+Every tool result reads `Token request failed: HTTP 500`, with an empty body, while the same key
+gets a token from a home address. Garmin's token service refuses requests from some cloud
+addresses, Render's among them:
+https://forums.garmin.com/developer/connect-iq/i/bug-reports/personal-api-token-endpoint-returns-500-for-valid-keys-from-aws-eu-west-1-since-2026-12-04
+
+The relay in `relay/` is a Cloudflare Worker that sends each request on to
+`https://personal.connectapi.garmin.com` and returns Garmin's answer unchanged, so Garmin sees a
+Cloudflare address instead of Render's. Your Garmin key and the access token pass through it, so
+use only a Worker in your own Cloudflare account. The Worker logs nothing.
+
+1. Make a free account at https://dash.cloudflare.com/sign-up.
+2. In the `relay/` folder of a clone, run `npx wrangler deploy`. The first time you use Wrangler,
+   it opens the browser to log in to Cloudflare. When your account has no `workers.dev` subdomain
+   yet, Wrangler asks you to set one up.
+3. The address of the Worker is `https://garmin-relay.<subdomain>.workers.dev`.
+4. In the Render dashboard, open the service's Environment page, add `GARMIN_BASE_URL` with that
+   address as its value, with no slash at the end, and save. Render restarts the service.
+
+Without `GARMIN_BASE_URL`, the server calls Garmin directly.
+
 ## Local test
 
 ```bash
@@ -156,8 +178,8 @@ the list, but its result is of no use on Render.
 
 The remote server is in files that upstream does not have: `src/http.ts`, `src/remote-http.ts`,
 `src/remote-auth.ts`, `src/remote-store.ts`, `src/remote-tools.ts`,
-`tsdown.http.config.ts`, `render.yaml`, `.github/workflows/refresh-dashboard.yml`, this
-file and their tests (`test/http.test.ts`, `test/remote-*.test.ts`,
+`tsdown.http.config.ts`, `render.yaml`, `.github/workflows/refresh-dashboard.yml`, `relay/`, this
+file and their tests (`test/http.test.ts`, `test/remote-*.test.ts`, `test/relay.test.ts`,
 `test/fake-store.ts` and `test/e2e/remote-pages.e2e.ts`). It also adds
 one line to `package.json`, the Postgres client `postgres`, so a sync that changes the dependencies
 can conflict there and in `pnpm-lock.yaml`: keep both sides, then run `pnpm install`. Otherwise the
