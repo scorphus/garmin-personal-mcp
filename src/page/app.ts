@@ -149,6 +149,23 @@ function watchStickyBar(bar: HTMLElement): void {
   });
   stickyObserver.observe(bar);
 }
+
+/**
+ * On a phone the sticky header takes a third of the screen: it slides away while the page scrolls
+ * down and comes back on any scroll up, as a browser's address bar does. Focus inside it keeps it.
+ */
+let lastScrollY = 0;
+function hideHeaderOnScroll(): void {
+  const y = window.scrollY;
+  const top = document.querySelector<HTMLElement>(".page > .top");
+  if (top && getComputedStyle(top).position === "sticky") {
+    const down = y > lastScrollY && y > top.offsetHeight;
+    const hide = down && !top.contains(document.activeElement);
+    if (Math.abs(y - lastScrollY) > 4 || !hide) top.classList.toggle("scrolled-away", hide);
+  }
+  lastScrollY = y;
+}
+window.addEventListener("scroll", hideHeaderOnScroll, { passive: true });
 let tabs: string[] = [];
 let weeks: string[] = [];
 /** The days on the x axis of the 14-day charts. */

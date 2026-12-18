@@ -522,6 +522,23 @@ describe("the page", () => {
       true,
     );
   });
+
+  it("hides the header at phone width while scrolling down, and shows it on a scroll up", async () => {
+    const { page, errors } = await open(browser, pageFile(), {
+      viewport: { width: 390, height: 844 },
+    });
+    const away = () => page.$eval(".page > .top", (el) => el.classList.contains("scrolled-away"));
+    const scrollTo = async (y: number) => {
+      await page.evaluate((to) => window.scrollTo(0, to), y);
+      await page.waitForTimeout(50);
+    };
+    expect(await away()).toBe(false);
+    await scrollTo(1500);
+    expect(await away()).toBe(true);
+    await scrollTo(1400);
+    expect(await away()).toBe(false);
+    expect(errors).toEqual([]);
+  });
 });
 
 /** The layout that this browser saved, or null. */

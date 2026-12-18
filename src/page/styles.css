@@ -667,6 +667,15 @@
       margin: -20px -16px 12px;
       padding: 10px 16px 0;
       background: var(--bg);
+      transition: transform 0.2s ease;
+      &.scrolled-away {
+        transform: translateY(-100%);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .top {
+        transition: none;
+      }
     }
     .page:has(> .edit-bar) .top {
       position: static;
