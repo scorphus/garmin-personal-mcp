@@ -345,12 +345,13 @@ compares.
 All the settings are environment variables, and all of them are optional.
 A path can start with `~` (your home folder).
 
-| Variable                  | Default                                  | Meaning                                                                                            |
-| ------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `GARMIN_PERSONAL_API_KEY` | not set                                  | the personal API key. It has priority over the key file. The automatic refresh needs the key file. |
-| `GARMIN_API_KEY_FILE`     | `~/.config/garmin-mcp/api-key`           | the file with the API key                                                                          |
-| `GARMIN_DATA_DIR`         | `~/workspace/garmin-data`                | the data folder                                                                                    |
-| `GARMIN_BASE_URL`         | `https://personal.connectapi.garmin.com` | the Personal API host; `https://` only, or `http://` to this computer for a test server            |
+| Variable                  | Default                                  | Meaning                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GARMIN_PERSONAL_API_KEY` | not set                                  | the personal API key. It has priority over the key file. The automatic refresh needs the key file.                                                                                                                                                                                         |
+| `GARMIN_API_KEY_FILE`     | `~/.config/garmin-mcp/api-key`           | the file with the API key                                                                                                                                                                                                                                                                  |
+| `GARMIN_DATA_DIR`         | `~/workspace/garmin-data`                | the data folder                                                                                                                                                                                                                                                                            |
+| `GARMIN_BASE_URL`         | `https://personal.connectapi.garmin.com` | the Personal API host; `https://` only, or `http://` to this computer for a test server                                                                                                                                                                                                    |
+| `GARMIN_CONFIRM_WRITES`   | `on`                                     | `off` does without the question that the server asks you before a write: a page or custom widgets with their own code, a Garmin fetch for the year review, a new refresh schedule. Only for a server that you alone use, with a client that answers the question without showing it to you |
 
 To set a variable in Claude Desktop, add an `env` object next to `args`:
 

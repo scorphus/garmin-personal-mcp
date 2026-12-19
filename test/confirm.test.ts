@@ -21,6 +21,19 @@ async function answerOf(era: Era, answer: Answer | undefined) {
 }
 
 describe.each<Era>(["2025", "2026-07-28"])("confirm on the %s era", (era) => {
+  it("says yes without asking when GARMIN_CONFIRM_WRITES is off", async () => {
+    process.env.GARMIN_CONFIRM_WRITES = "off";
+    try {
+      expect(await answerOf(era, { action: "decline" })).toEqual({
+        text: "yes",
+        isError: undefined,
+        asked: [],
+      });
+    } finally {
+      delete process.env.GARMIN_CONFIRM_WRITES;
+    }
+  });
+
   it("does not ask a client without elicitation", async () => {
     expect(await answerOf(era, undefined)).toEqual({
       text: "unasked",

@@ -653,6 +653,7 @@ describe("README and guide completeness", () => {
     expect(variables).toEqual([
       "GARMIN_API_KEY_FILE",
       "GARMIN_BASE_URL",
+      "GARMIN_CONFIRM_WRITES",
       "GARMIN_DATA_DIR",
       "GARMIN_PERSONAL_API_KEY",
     ]);
