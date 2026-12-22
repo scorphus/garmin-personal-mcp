@@ -3,7 +3,8 @@ services:
     name: garmin-personal-mcp
     runtime: node
     plan: free
-    buildCommand: npm install -g pnpm && pnpm install --frozen-lockfile && pnpm build && pnpm exec tsdown -c tsdown.http.config.ts
+    # The global node_modules is read-only on Render: pnpm goes into $HOME, at the packageManager version
+    buildCommand: npm install --prefix "$HOME/.pnpm" "$(node -p "require('./package.json').packageManager")" && export PATH="$HOME/.pnpm/node_modules/.bin:$PATH" && pnpm install --frozen-lockfile && pnpm build && pnpm exec tsdown -c tsdown.http.config.ts
     startCommand: node dist/http.js
     healthCheckPath: /health
     envVars:
