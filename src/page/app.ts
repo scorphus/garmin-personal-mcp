@@ -160,7 +160,8 @@ function hideHeaderOnScroll(): void {
   const y = window.scrollY;
   const top = document.querySelector<HTMLElement>(".page > .top");
   if (top && getComputedStyle(top).position === "sticky") {
-    const down = y > lastScrollY && y > top.offsetHeight;
+    // any scroll down hides it, from the very top of the page
+    const down = y > lastScrollY && y > 0;
     // a tapped tab or button keeps the focus: only an open menu or a field being typed in holds the header
     const busy = top.querySelector(
       '[aria-expanded="true"], input:focus, select:focus, textarea:focus',

@@ -533,6 +533,9 @@ describe("the page", () => {
       await page.waitForTimeout(50);
     };
     expect(await away()).toBe(false);
+    // the first few pixels down already hide it
+    await scrollTo(60);
+    expect(await away()).toBe(true);
     await scrollTo(1500);
     expect(await away()).toBe(true);
     await scrollTo(1400);
