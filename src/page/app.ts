@@ -152,7 +152,8 @@ function watchStickyBar(bar: HTMLElement): void {
 
 /**
  * On a phone the sticky header takes a third of the screen: it slides away while the page scrolls
- * down and comes back on any scroll up, as a browser's address bar does. Focus inside it keeps it.
+ * down and comes back on any scroll up, as a browser's address bar does. An open menu or a field
+ * being typed in keeps it.
  */
 let lastScrollY = 0;
 function hideHeaderOnScroll(): void {
@@ -160,7 +161,11 @@ function hideHeaderOnScroll(): void {
   const top = document.querySelector<HTMLElement>(".page > .top");
   if (top && getComputedStyle(top).position === "sticky") {
     const down = y > lastScrollY && y > top.offsetHeight;
-    const hide = down && !top.contains(document.activeElement);
+    // a tapped tab or button keeps the focus: only an open menu or a field being typed in holds the header
+    const busy = top.querySelector(
+      '[aria-expanded="true"], input:focus, select:focus, textarea:focus',
+    );
+    const hide = down && !busy;
     if (Math.abs(y - lastScrollY) > 4 || !hide) top.classList.toggle("scrolled-away", hide);
   }
   lastScrollY = y;

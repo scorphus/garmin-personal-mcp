@@ -537,6 +537,10 @@ describe("the page", () => {
     expect(await away()).toBe(true);
     await scrollTo(1400);
     expect(await away()).toBe(false);
+    // a tapped tab keeps the focus, and must not keep the header
+    await page.click(".page > .top [role=tab]");
+    await scrollTo(1500);
+    expect(await away()).toBe(true);
     expect(errors).toEqual([]);
   });
 });
